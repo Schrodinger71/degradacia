@@ -1,1 +1,4 @@
 node_modules
+.npm-cache/
+.test-artifacts/
+certs/

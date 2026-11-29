@@ -2,7 +2,7 @@
 /* ============================================================
    ВВОД: мышь, касания, клавиатура, общие кнопки интерфейса
    Всё, что зависит от режима, делегируется: MODE.input (карта, подсказки, ПКМ) и MODE.ui.onAction.
-   Вид карты, выбор, вкладки — местные. Всё, что меняет игру, — команда серверу.
+   Вид карты, выбор, вкладки - местные. Всё, что меняет игру, - команда серверу.
    ============================================================ */
 
 let drag = null, pinch = null;
@@ -91,7 +91,7 @@ function initInput() {
 
   /* клавиатура */
   window.addEventListener('keydown', e => {
-    if (e.target.tagName === 'INPUT' || !G || !MODE || $('#menu').classList.contains('on')) return;
+    if (e.target.closest('input, textarea, select, [contenteditable="true"], #chatPanel, #chatToggle') || !G || !MODE || $('#menu').classList.contains('on')) return;
     const k = e.key.toLowerCase();
     if (k === ' ') { e.preventDefault(); if (G.phase === 'night') setSpeed(G.chosen ? 0 : 15) }
     else if (k === 'escape') {

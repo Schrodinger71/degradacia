@@ -2,13 +2,13 @@
 /* ============================================================
    СЕРВЕР «НОЧНОЙ РУБЕЖ»
    HTTP: раздаёт client/ (корень сайта) и shared/ (/shared/…).
-   WebSocket (/ws): лобби и партии. Вся игровая логика — в комнатах
+   WebSocket (/ws): лобби и партии. Вся игровая логика - в комнатах
    (server/room.js), у клиента только отрисовка и ввод.
 
    Протокол (JSON)
      клиент → сервер
        { t:'create', mode, role }       новая партия (mode: defense | attack | duel)
-       { t:'join', room, role? }        войти по коду (role не задан — свободная сторона)
+       { t:'join', room, role? }        войти по коду (role не задан - свободная сторона)
        { t:'leave' }                    выйти в меню
        { t:'load', file, role? }        новая партия из файла сохранения
        { t:'cmd', id, name, args }      команда стороны (см. game/commands.js, game/api.js)
@@ -22,6 +22,7 @@
        { t:'error', msg }
    ============================================================ */
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
@@ -59,13 +60,31 @@ function serveStatic(req, res) {
   res.writeHead(404); res.end('Не найдено');
 }
 
-function createServer() {
-  const server = http.createServer(serveStatic);
-  /* большой предел — ради загрузки сохранения; обычные сообщения маленькие */
-  /* снимки — JSON с повторяющимися полями: сжатие уменьшает трафик в несколько раз.
-     Мелкие служебные сообщения (< 1 КБ) не жмём — для них это лишняя работа. */
+function createServer(options = {}) {
+  const keyFile = process.env.TLS_KEY_FILE;
+  const certFile = process.env.TLS_CERT_FILE;
+  if (!!keyFile !== !!certFile)
+    throw new Error('Укажите вместе TLS_KEY_FILE и TLS_CERT_FILE');
+  const tls = options.tls || (keyFile && {
+    key: fs.readFileSync(keyFile),
+    cert: fs.readFileSync(certFile),
+  });
+  const secure = req => !!req.socket.encrypted || (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-proto'] === 'https');
+  const requireHttps = process.env.REQUIRE_HTTPS === '1';
+  const handler = (req, res) => {
+    if (requireHttps && !secure(req)) {
+      res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Откройте игру через HTTPS');
+    }
+    serveStatic(req, res);
+  };
+  const server = tls ? https.createServer({ ...tls, minVersion: 'TLSv1.2' }, handler) : http.createServer(handler);
+  /* большой предел - ради загрузки сохранения; обычные сообщения маленькие */
+  /* снимки - JSON с повторяющимися полями: сжатие уменьшает трафик в несколько раз.
+     Мелкие служебные сообщения (< 1 КБ) не жмём - для них это лишняя работа. */
   const wss = new WebSocketServer({
     server, path: '/ws', maxPayload: 8 * 1024 * 1024,
+    verifyClient: info => !requireHttps || secure(info.req),
     perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 3 }, serverNoContextTakeover: false, clientNoContextTakeover: true, concurrencyLimit: 4 }
   });
 
@@ -128,5 +147,7 @@ module.exports = { createServer, rooms };
 
 if (require.main === module) {
   const port = +process.env.PORT || 8080;
-  createServer().listen(port, () => console.log(`Ночной рубеж: http://localhost:${port}`));
+  const server = createServer();
+  const protocol = server instanceof https.Server ? 'https' : 'http';
+  server.listen(port, () => console.log(`Ночной рубеж: ${protocol}://localhost:${port}`));
 }

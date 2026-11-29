@@ -1,7 +1,7 @@
 'use strict';
 /* ============================================================
    СОСТОЯНИЕ КЛИЕНТА
-   G/E/S — последний снимок обстановки от сервера (глазами своей
+   G/E/S - последний снимок обстановки от сервера (глазами своей
    стороны) плюс локальные поля интерфейса, которые сервер не знает:
      sel, mode, view, showZones, showRoutes, tabL, tabR, unread, fx,
      spoil, plan (черновик удара в налёте).
@@ -66,7 +66,7 @@ const Store = (() => {
     if (G.plan && G.plan.tgt && G.plan.tgt.obj) G.plan.tgt.obj = objById(G.plan.tgt.obj.id) || G.plan.tgt.obj;
     if (G.sel && G.sel.type === 'u' && !unitById(G.sel.id)) G.sel = null;
     if (G.mode && G.mode.id != null && !unitById(G.mode.id)) { G.mode = null; hint('') }
-    /* новый запрос расчёта — открыть вкладку приказов */
+    /* новый запрос расчёта - открыть вкладку приказов */
     if (G.reqs.length > prevReqs && MODE && MODE.id === 'defense') { G.tabR = 'ord'; tabsDirty = true }
     if (prevPhase !== G.phase) { tabsDirty = true; lastRC = ''; if (G.phase !== 'prep' && G.phase !== 'night') { G.mode = null; hint('') } }
     $('#autoPace').checked = !!G.auto;
@@ -87,11 +87,14 @@ const Store = (() => {
   function onMessage(m) {
     switch (m.t) {
       case 'joined':
-        if (m.ver && m.ver !== GAME_VERSION) toast(`На сервере версия ${m.ver}, а у вас ${GAME_VERSION} — обновите страницу (Ctrl+F5)`, 'i');
+        if (m.ver && m.ver !== GAME_VERSION) toast(`На сервере версия ${m.ver}, а у вас ${GAME_VERSION} - обновите страницу (Ctrl+F5)`, 'i');
         Game.room = m.room; Game.mode = m.mode; Game.role = m.role; Game.humans = m.humans; Game.seats = m.seats;
         G = null; E = null; S = null;
         enterGame(m);
+        Chat.join(m.room);
         break;
+      case 'chatHistory': Chat.history(m); break;
+      case 'chat': Chat.receive(m.message); break;
       case 'snap':
         if (Game.room) applySnap(m.v);
         break;
@@ -111,7 +114,7 @@ const Store = (() => {
     }
   }
 
-  function setLink(on) { Game.link = on; netBar() }
+  function setLink(on) { Game.link = on; netBar(); Chat.link() }
 
   return { onMessage, applyEvent, interpolate, setLink, freshLocal };
 })();

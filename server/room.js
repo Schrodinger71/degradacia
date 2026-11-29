@@ -4,11 +4,12 @@
    Держит движок, подключённых игроков по сторонам, журналы для
    переподключения и рассылает снимки/события.
    Сторона может быть у нескольких клиентов сразу (совместная игра).
-   Наблюдатели (роль 'spec') — сколько угодно: видят всю обстановку
+   Наблюдатели (роль 'spec') - сколько угодно: видят всю обстановку
    без тумана войны, журналы обеих сторон, но ничего не приказывают.
    ============================================================ */
 const { createEngine, HUMANS } = require('./engine');
 const VERSION = require('../package.json').version;
+const { randomUUID } = require('crypto');
 
 const TICK_MS = 50;          /* шаг серверного цикла */
 const SNAP_MS = 100;         /* снимки клиентам: 10 в секунду */
@@ -20,13 +21,15 @@ const SIDE_NAME = { def: 'штаб ПВО', atk: 'сторона налёта', 
 const SPEC_CMDS = new Set(['save', 'reopen']);
 
 class Room {
-  /** saved — содержимое файла сохранения (если партия загружается) */
+  /** saved - содержимое файла сохранения (если партия загружается) */
   constructor(id, mode, saved) {
     this.id = id;
     this.mode = mode;
     this.humans = HUMANS[mode];
     this.engine = createEngine(mode);
     this.clients = new Set();
+    this.chat = { all: [], def: [], atk: [] };
+    this.chatSeq = 0;
     this.logs = {};
     this.modal = {};
     for (const r of this.humans) { this.logs[r] = { radio: [], intel: [], mind: [] }; this.modal[r] = null }
@@ -57,7 +60,7 @@ class Room {
   /** чьими глазами наблюдатель смотрит в основном (эфир, разведка): ПВО, если она за людьми */
   get specMain() { return this.humans.includes('def') ? 'def' : this.humans[0] }
 
-  /** журнал наблюдателя: эфир основной стороны, а журнал другой — во вкладке «mind» с пометкой */
+  /** журнал наблюдателя: эфир основной стороны, а журнал другой - во вкладке «mind» с пометкой */
   specLogs() {
     const main = this.logs[this.specMain], other = this.humans.find(r => r !== this.specMain);
     const L = { radio: main.radio.slice(), intel: main.intel.slice(), mind: [] };
@@ -72,10 +75,13 @@ class Room {
   join(client, role) {
     if (role !== 'spec' && !this.humans.includes(role)) role = this.freeSide() || this.humans[0];
     client.room = this; client.role = role;
+    if (!client.chatId)
+      client.chatId = randomUUID().slice(0, 8);
     this.clients.add(client);
     const spec = role === 'spec';
     client.send({ t: 'joined', ver: VERSION, room: this.id, mode: this.mode, role, humans: this.humans, seats: this.seats(), logs: spec ? this.specLogs() : this.logs[role], modal: spec ? null : this.modal[role] });
     client.sendRaw(this.snapMsg(role, this.engine.view(role)));
+    client.send({ t: 'chatHistory', all: this.chat.all, side: spec ? [] : this.chat[role] });
     this.broadcastSeats(client, `${SIDE_NAME[role]}: игрок подключился`);
   }
 
@@ -91,7 +97,10 @@ class Room {
   }
 
   command(client, id, name, args) {
-    /* сохранение: полное состояние + журналы — файлом этому клиенту */
+    if (name === 'chat') {
+      return client.send({ t: 'res', id, res: this.sendChat(client, args) });
+    }
+    /* сохранение: полное состояние + журналы - файлом этому клиенту */
     if (name === 'save') {
       let res;
       try {
@@ -102,7 +111,7 @@ class Room {
       } catch (e) { res = { ok: false, error: e.message } }
       return client.send({ t: 'res', id, res });
     }
-    /* снова открыть закрытое окно разбора/итогов — это забота комнаты, не правил */
+    /* снова открыть закрытое окно разбора/итогов - это забота комнаты, не правил */
     if (client.role === 'spec' && !SPEC_CMDS.has(name)) return client.send({ t: 'res', id, res: { ok: false, error: 'наблюдатель только смотрит' } });
     if (name === 'reopen') {
       const html = this.modal[client.role];
@@ -118,6 +127,42 @@ class Room {
     this.dispatch(this.engine.drain());
     this.sendSnaps();
     client.send({ t: 'res', id, res });
+  }
+
+  sendChat(client, args) {
+    if (!this.clients.has(client))
+      return { ok: false, error: 'Нет партии' };
+    const channel = args && args.channel;
+    if (channel !== 'all' && channel !== 'side')
+      return { ok: false, error: 'Неизвестный канал' };
+    if (channel === 'side' && client.role === 'spec')
+      return { ok: false, error: 'Наблюдателям доступен общий чат' };
+    if (typeof args.text !== 'string' || args.text.length > 500)
+      return { ok: false, error: 'Не больше 500 символов' };
+    const text = args.text.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim();
+    if (!text)
+      return { ok: false, error: 'Введите сообщение' };
+    const now = Date.now();
+    const tokens = Math.min(5, (client.chatTokens ?? 5) + (now - (client.chatAt || now)) / 1000);
+    client.chatAt = now;
+    if (tokens < 1) {
+      client.chatTokens = tokens;
+      return { ok: false, error: 'Подождите секунду перед отправкой' };
+    }
+    client.chatTokens = tokens - 1;
+    const message = {
+      id: ++this.chatSeq, at: now, channel, text,
+      sender: client.chatId, role: client.role,
+    };
+    const history = this.chat[channel === 'all' ? 'all' : client.role];
+    history.push(message);
+    if (history.length > 80)
+      history.shift();
+    for (const c of this.clients) {
+      if (channel === 'all' || c.role === client.role)
+        c.send({ t: 'chat', message });
+    }
+    return { ok: true };
   }
 
   tick() {
@@ -160,7 +205,7 @@ class Room {
         } else if (ev.e === 'modal') this.modal[r] = ev.html;
         per[r].push(ev);
         /* наблюдателю: всё, что видит основная сторона (кроме всплывашек и окон),
-           и журнал другой стороны — во вкладку «mind» */
+           и журнал другой стороны - во вкладку «mind» */
         if (r === main) { if (ev.e !== 'toast' && ev.e !== 'modal') per.spec.push(ev) }
         else if (ev.e === 'log' && ev.box === 'radio') per.spec.push({ ...ev, box: 'mind' });
       }

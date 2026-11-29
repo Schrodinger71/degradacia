@@ -35,6 +35,7 @@ function boot() {
   if (!window.__TEST__) renderTerrain();  /* в тестах (jsdom) рельеф не рисуем: долго и не нужно */
   initInput();
   initMenu();
+  Chat.init();
   Sound.init();
   requestAnimationFrame(ts => { lastTs = ts; loop(ts) });
   Net.connect(onConnected);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Ночной рубеж — штабная игра о воздушной войне вымышленного края.">
+<meta name="description" content="Ночной рубеж - штабная игра о воздушной войне вымышленного края.">
 <title>Ночной рубеж</title>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/hud.css">
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/responsive.css">
 <link rel="stylesheet" href="css/menu.css">
 <link rel="stylesheet" href="css/paper.css">
+<link rel="stylesheet" href="css/chat.css">
 </head>
 <body>
 <canvas id="map"></canvas>
@@ -24,7 +25,7 @@
   <div class="kv hide-xs"><span id="lblEn">Энергосистема</span><b id="hdEn"></b></div>
   <div class="kv hide-s"><span id="lblCiv">Пострадавшие</span><b id="hdCiv"></b></div>
   <div class="kv"><span id="lblThr">На радарах</span><b id="hdThr"></b></div>
-  <div class="kv hide-s wxbtn" data-a="wx" title="Погода и её влияние на бой — нажмите"><span>Погода ⓘ</span><b id="hdWx"></b></div>
+  <div class="kv hide-s wxbtn" data-a="wx" title="Погода и её влияние на бой - нажмите"><span>Погода ⓘ</span><b id="hdWx"></b></div>
   <div class="sp"></div>
   <div id="speedBox"></div>
   <label class="hide-xs" id="paceLabel">
@@ -33,7 +34,7 @@
   <button class="btn hide-xs" id="btnZones" data-a="zones">Зоны</button>
   <button class="btn hide-xs on" id="btnAim" data-a="aim" title="Прогноз удара: сектор курса ракет, вероятный объект и время подлёта (V)" hidden>Прогноз</button>
   <button class="btn hide-s" id="btnSpoil" data-a="spoil" title="Режим наблюдателя: показывать вкладку с замыслом противника">Замысел</button>
-  <button class="btn hide-xs" id="btnSave" data-a="saveGame" title="Сохранить партию файлом (днём и ночью; ночная откроется на паузе). Загрузить — в меню; друг зайдёт по новому коду">💾</button>
+  <button class="btn hide-xs" id="btnSave" data-a="saveGame" title="Сохранить партию файлом (днём и ночью; ночная откроется на паузе). Загрузить - в меню; друг зайдёт по новому коду">💾</button>
   <button class="btn" id="btnSound" data-a="sound" title="Звук и экран: громкость, музыка, рябь, дрожь">🔊</button>
   <button class="btn hide-xs" id="btnMode" data-a="menu" title="Меню: режимы, новая партия, вход по коду">Меню</button>
   <button class="btn" data-a="help" title="Как играть (H)">?</button>
@@ -63,6 +64,20 @@
 <div id="modal"><div class="box" id="mbox"></div></div>
 
 <div id="menu"></div>
+<button id="chatToggle" class="btn" type="button" aria-controls="chatPanel" aria-expanded="false" hidden>Чат <span id="chatBadge" hidden></span></button>
+<section id="chatPanel" aria-label="Чат партии" hidden>
+  <header class="chat-head"><strong>Чат партии</strong><button id="chatClose" class="btn" type="button" aria-label="Свернуть чат">×</button></header>
+  <div class="chat-channels" role="group" aria-label="Канал чата">
+    <button id="chatAll" class="btn" type="button" aria-pressed="true">Общий</button>
+    <button id="chatSide" class="btn" type="button" aria-pressed="false">Своя сторона</button>
+  </div>
+  <div id="chatMessages" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
+  <div id="chatStatus" role="status"></div>
+  <form id="chatForm">
+    <input id="chatInput" type="text" maxlength="500" aria-label="Сообщение" placeholder="Сообщение…" autocomplete="off">
+    <button id="chatSend" class="btn" type="submit" aria-label="Отправить сообщение">➤</button>
+  </form>
+</section>
 
 <!-- общее с сервером: данные, география, чистые функции -->
 <script src="shared/util.js"></script>
@@ -86,6 +101,7 @@
 <script src="js/ui/radio-log.js"></script>
 <script src="js/net.js"></script>
 <script src="js/store.js"></script>
+<script src="js/ui/chat.js"></script>
 <script src="js/render/canvas.js"></script>
 <script src="js/render/terrain.js"></script>
 <script src="js/render/art/helpers.js"></script>

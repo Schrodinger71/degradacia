@@ -79,6 +79,30 @@ async function waitFor(fn, ms, what) {
   await waitFor(() => A.ev('Game.seats.atk === 1'), 3000, 'соперник в сети');
   console.log('  ✔ налёт вошёл по коду, туман войны на месте');
 
+  A.ev('hideModal()'); B.ev('hideModal()');
+  A.click('#chatToggle');
+  assert(A.ev('!$("#chatPanel").hidden && !$("#modal").classList.contains("on")'));
+  A.ev('$("#chatInput").value = "<img src=x onerror=alert(1)> Привет"; $("#chatForm").requestSubmit()');
+  await waitFor(() => B.ev('$("#chatBadge").textContent === "1"'), 3000, 'непрочитанный чат');
+  B.click('#chatToggle');
+  assert(B.ev('$("#chatMessages").textContent.includes("<img src=x onerror=alert(1)> Привет")'));
+  assert(!B.ev('document.querySelector("#chatMessages img")'), 'HTML сообщения должен быть обычным текстом');
+  assert(B.ev('$("#chatBadge").hidden'));
+  assert(A.ev('$("#chatStatus").textContent.includes("без шифрования")'));
+  const aim = A.ev('G.showAim');
+  A.ev('$("#chatInput").dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true }))');
+  assert.strictEqual(A.ev('G.showAim'), aim, 'ввод чата не должен включать игровые клавиши');
+  A.ev('$("#chatInput").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+  assert(A.ev('$("#chatPanel").hidden'));
+  assert((await A.cmd('chat', { channel: 'side', text: 'Только ПВО' })).ok);
+  assert(!(await A.cmd('chat', { channel: 'side', text: 'x'.repeat(501) })).ok);
+  assert(!(await A.cmd('chat', { channel: 'other', text: 'нет' })).ok);
+  await sleep(150);
+  B.click('#chatSide');
+  assert(!B.ev('$("#chatMessages").textContent.includes("Только ПВО")'));
+  B.click('#chatClose');
+  console.log('  ✔ чат: доставка, непрочитанные, безопасный текст, клавиши и приватный канал');
+
   /* справки: погода, звук */
   A.click('[data-a="wx"]');
   assert(A.ev('$("#modal").classList.contains("on") && $("#mbox").textContent.includes("Погода")'));
@@ -126,7 +150,7 @@ async function waitFor(fn, ms, what) {
   await sleep(400);
   if (A.ev('$("#modal").classList.contains("on")')) A.click('#mbox [data-a="startNight2"]');
   await waitFor(() => A.ev('G.phase === "night"') && B.ev('G.phase === "night"'), 5000, 'ночь');
-  console.log('  ✔ оба готовы — ночь началась');
+  console.log('  ✔ оба готовы - ночь началась');
 
   /* время: ускорение одной стороной, пауза с лимитом */
   assert((await A.cmd('speed', { v: 180 })).ok);
@@ -152,7 +176,7 @@ async function waitFor(fn, ms, what) {
       const r = await B.cmd('retarget', { id: gid, tgt: { obj: o2 } });
       assert(r.ok, 'перенацеливание: ' + r.error);
       const again = await B.cmd('retarget', { id: gid, tgt: { obj: o2 } });
-      assert(!again.ok, 'второй сеанс связи сразу — нельзя');
+      assert(!again.ok, 'второй сеанс связи сразу - нельзя');
       retargeted = true;
     }
     A.ev('renderAll()'); B.ev('renderAll()');
@@ -163,7 +187,7 @@ async function waitFor(fn, ms, what) {
   /* пожары и бригады: поджечь объект и послать пожарных */
   const burnId = A.ev('G.objs[0].id');
   await A.cmd('speed', { v: 0 });
-  /* поджигаем через сервер нельзя — проверяем на объекте, который уже горит, если такой есть */
+  /* поджигаем через сервер нельзя - проверяем на объекте, который уже горит, если такой есть */
   const burning = A.ev('(G.objs.find(o => o.fire > 0) || {}).id');
   if (burning) { const r = await A.cmd('extinguish', { id: burning }); console.log('  · пожарные:', r.ok ? 'выехали' : r.error) }
   const dmgU = A.ev('(G.units.find(u => u.hp < UT[u.k].hp) || {}).id');
@@ -186,6 +210,20 @@ async function waitFor(fn, ms, what) {
   assert(W.ev('G.threats.every(t => t.k && t.idLv === 2)'), 'наблюдатель видит цели без тумана');
   W.ev('renderAll()'); A2.ev('renderAll()');
   console.log('  ✔ двое за ПВО, наблюдатель видит всё и ничего не может');
+  A2.click('#chatToggle'); A2.click('#chatSide');
+  assert(A2.ev('$("#chatMessages").textContent.includes("Только ПВО")'), 'история союзников');
+  W.click('#chatToggle');
+  assert(W.ev('$("#chatMessages").textContent.includes("Привет")'), 'история общего чата');
+  assert(W.ev('$("#chatSide").disabled'));
+  assert(!W.ev('$("#chatMessages").textContent.includes("Только ПВО")'));
+  assert(!(await W.cmd('chat', { channel: 'side', text: 'зритель' })).ok);
+  assert((await W.cmd('chat', { channel: 'all', text: 'Зритель на связи' })).ok);
+  A2.click('#chatAll');
+  await waitFor(() => A2.ev('$("#chatMessages").textContent.includes("Зритель на связи")'), 3000, 'чат зрителя');
+  assert((await A2.cmd('chat', { channel: 'side', text: 'Приватное сообщение союзника' })).ok);
+  await sleep(150);
+  assert(!W.ev('$("#chatMessages").textContent.includes("Приватное сообщение союзника")'));
+  console.log('  ✔ история чата и разделение доступа союзников, противника и зрителя');
 
   /* сохранение ночью → загрузка: та же ночь, цели в воздухе, пауза */
   A.ev('window.__saved = null; downloadSave = (n, d) => { window.__saved = { n, d } }');
