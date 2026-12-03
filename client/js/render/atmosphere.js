@@ -26,7 +26,7 @@ function cityLights(c) {
   L = [];
   const n = 6 + c.pop * 9;
   for (let i = 0; i < n; i++) {
-    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * (c.pop * 2 + 1.5);
+    const a = rnd() * 6.28, r = Math.sqrt(rnd()) * cityR(c) * .9;
     L.push({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r, k: rnd(), sz: .5 + rnd() * .9 });
   }
   CITY_LIGHTS.set(c.n, L);
@@ -39,6 +39,17 @@ function cityPower(c) {
   let p = clamp(energy() / 100, 0, 1);
   for (const o of G.objs) if (OT[o.type].en && dist(o, c) < 45) p = Math.min(p, .25 + o.hp / 100 * .85);
   return p;
+}
+
+let LIT = null;
+const LIT_PLACES = () => LIT || (LIT = [...WD.cities, ...WD.towns]);
+let PWR = null, PWR_T = -1;
+function cityPowerAll() {
+  if (PWR && PWR_T === G.t && PWR.objs === G.objs) return PWR.m;
+  const m = new Map();
+  for (const c of LIT_PLACES()) m.set(c, cityPower(c));
+  PWR = { m, objs: G.objs }; PWR_T = G.t;
+  return m;
 }
 
 const isDark = () => G.phase === 'night' || G.phase === 'debrief';
@@ -68,37 +79,69 @@ function drawNightShade() {
   cx.restore();
 }
 
+let LIGHTS = null, lightsKey = '';
+
 function drawCityLights(s) {
   if (!isDark()) return;
   const fade = 1 - dawnK() * .8;
-  cx.save();
-  cx.globalCompositeOperation = 'lighter';
-  for (const c of WD.cities) {
-    const q = w2s(c);
-    if (!onScreen(q, 120)) continue;
-    const pw = cityPower(c);
-    let lit = 0;
-    for (const p of cityLights(c)) {
-      if (p.k > pw) continue;
-      lit++;
-      /* при слабой сети свет мерцает */
-      const fl = pw < .5 ? .6 + .4 * Math.sin(GANIM * (3 + p.k * 7) + p.x) : 1;
-      const r = Math.max(1.6, p.sz * 1.4 * clamp(s / 2.2, .8, 2.6));
-      const qq = w2s(p);
-      cx.fillStyle = c.enemy ? `rgba(255,200,140,${.4 * fade})` : `rgba(255,218,150,${.75 * fl * fade})`;
-      cx.fillRect(qq.x - r / 2, qq.y - r / 2, r, r);
+  const pwr = cityPowerAll();
+  let pk = '';
+  for (const c of LIT_PLACES()) pk += Math.round(pwr.get(c) * 20) + ',';
+  const key = [G.view.x, G.view.y, s, CW, CH, DPR, Math.round(fade * 40), pk].join('|');
+  if (!LIGHTS || LIGHTS.width !== cv.width || LIGHTS.height !== cv.height) { LIGHTS = document.createElement('canvas'); LIGHTS.width = cv.width; LIGHTS.height = cv.height; lightsKey = '' }
+  const flick = [];
+  if (key !== lightsKey) {
+    lightsKey = key;
+    const main = cx;
+    cx = LIGHTS.getContext('2d');
+    cx.setTransform(1, 0, 0, 1, 0, 0);
+    cx.clearRect(0, 0, LIGHTS.width, LIGHTS.height);
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    cx.globalCompositeOperation = 'lighter';
+    for (const c of LIT_PLACES()) {
+      const q = w2s(c);
+      if (!onScreen(q, 120)) continue;
+      const pw = pwr.get(c);
+      if (pw < .5 && !c.enemy) { flick.push(c); continue }
+      paintLights(c, q, pw, s, fade, 1);
     }
-    /* общее зарево города */
-    if (lit) {
-      const R = (c.pop * 3.4 + 5) * s;
-      const g = cx.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
-      g.addColorStop(0, `rgba(255,190,110,${.2 * fade * lit / cityLights(c).length})`);
-      g.addColorStop(1, 'rgba(255,190,110,0)');
-      cx.fillStyle = g;
-      cx.fillRect(q.x - R, q.y - R, R * 2, R * 2);
-    }
+    cx.globalCompositeOperation = 'source-over';
+    LIGHTS.flick = flick;
+    cx = main;
   }
+  cx.save();
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.globalCompositeOperation = 'lighter';
+  cx.drawImage(LIGHTS, 0, 0);
   cx.restore();
+  if (LIGHTS.flick && LIGHTS.flick.length) {
+    cx.save();
+    cx.globalCompositeOperation = 'lighter';
+    for (const c of LIGHTS.flick) paintLights(c, w2s(c), pwr.get(c), s, fade, 0);
+    cx.restore();
+  }
+}
+
+function paintLights(c, q, pw, s, fade, still) {
+  let lit = 0;
+  const L = cityLights(c), r0 = clamp(s / 2.2, .8, 2.6);
+  for (const p of L) {
+    if (p.k > pw) continue;
+    lit++;
+    const fl = still || pw >= .5 ? 1 : .6 + .4 * Math.sin(GANIM * (3 + p.k * 7) + p.x);
+    const r = Math.max(1.6, p.sz * 1.4 * r0);
+    const qq = w2s(p);
+    cx.fillStyle = c.enemy ? `rgba(255,200,140,${.4 * fade})` : `rgba(255,218,150,${.75 * fl * fade})`;
+    cx.fillRect(qq.x - r / 2, qq.y - r / 2, r, r);
+  }
+  if (lit) {
+    const R = (cityR(c) * 1.5 + 3) * s;
+    const g = cx.createRadialGradient(q.x, q.y, 0, q.x, q.y, R);
+    g.addColorStop(0, `rgba(255,190,110,${.2 * fade * lit / L.length})`);
+    g.addColorStop(1, 'rgba(255,190,110,0)');
+    cx.fillStyle = g;
+    cx.fillRect(q.x - R, q.y - R, R * 2, R * 2);
+  }
 }
 
 /** развёртка радара от штаба — только у ПВО: у налёта своего радара над краем нет */

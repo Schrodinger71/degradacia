@@ -97,6 +97,8 @@ function decodeState(d) {
     if (!(u.det instanceof Set)) u.det = new Set();
     if (!(u.seenT instanceof Map)) u.seenT = new Map();
     u.repQ = []; u.after = u.after || []; u.reqT = u.reqT || {}; u.spots = u.spots || [{ x: u.x, y: u.y }];
+    const W = UT[u.k] && UT[u.k].w;
+    if (W && W.carry != null && u.carry == null) u.carry = W.carry;
   }
   G = ng; E = dec(d.E); S = dec(d.S);
   csUsed = dec(d.csUsed) || {};

@@ -15,6 +15,7 @@ function renderAll() {
   ui.left(G.tabL);
   ui.threatBar();
   renderBalBar();
+  Mobile.update();
   const zb = $('#btnZones');
   if (zb && zb.classList) zb.classList.toggle('on', G.showZones);
   const ab = $('#btnAim');
@@ -61,6 +62,7 @@ function netBar() {
   }
   if (Game.role !== 'spec' && (Game.seats[Game.role] || 0) > 1) bits.push(`с вами за эту сторону ещё ${Game.seats[Game.role] - 1}`);
   if (Game.seats.spec) bits.push(`зрителей: ${Game.seats.spec}`);
+  bits.push(`<button class="btn sm" data-a="players" title="Кто сейчас в партии">Игроки · ${(Game.players || []).length || 1}</button>`);
   if (!Game.link) bits.push('<span class="bad">нет связи с сервером, переподключаемся…</span>');
   const inv = [];
   if (duel && Game.role !== 'spec') inv.push('<button class="btn sm" data-a="copyLink" data-v="other" title="Ссылка для соперника: он зайдёт за другую сторону">Соперник</button>');

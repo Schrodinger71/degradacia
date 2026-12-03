@@ -9,7 +9,7 @@ let drag = null, pinch = null;
 
 function centerOn(p, zoom) {
   G.view.x = p.x; G.view.y = p.y;
-  if (zoom) G.view.s = clamp(zoom, .8, 30);
+  if (zoom) G.view.s = clamp(zoom, .8, 60);
 }
 
 const cpos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } };
@@ -33,6 +33,10 @@ function initInput() {
       if (drag.moved) { G.view.x = drag.v.x - dx / G.view.s; G.view.y = drag.v.y - dy / G.view.s }
       return;
     }
+    if (G.mode && MODE.input.modeTip) {
+      const t = MODE.input.modeTip(sp);
+      if (t) { cv.style.cursor = 'crosshair'; showTip(e.clientX, e.clientY, t); return }
+    }
     /* подсказка под курсором */
     const hit = MODE.input.pickAt(sp);
     if (!hit) { hideTip(); cv.style.cursor = G.mode ? 'crosshair' : 'default'; return }
@@ -45,7 +49,7 @@ function initInput() {
     e.preventDefault();
     if (!G) return;
     const sp = cpos(e), before = s2w(sp);
-    G.view.s = clamp(G.view.s * (e.deltaY < 0 ? 1.16 : .862), .8, 30);
+    G.view.s = clamp(G.view.s * (e.deltaY < 0 ? 1.16 : .862), .8, 60);
     const after = s2w(sp);
     G.view.x += before.x - after.x;
     G.view.y += before.y - after.y;
@@ -74,7 +78,7 @@ function initInput() {
     if (pinch && e.touches.length === 2) {
       const [a, b] = e.touches;
       const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      G.view.s = clamp(pinch.s * d / pinch.d, .8, 30);
+      G.view.s = clamp(pinch.s * d / pinch.d, .8, 60);
       e.preventDefault(); return;
     }
     if (drag && e.touches.length === 1) {

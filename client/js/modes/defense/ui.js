@@ -62,7 +62,13 @@ const DefenseUI = (() => {
   <div class="row"><span>Состояние</span><b style="color:${stColor(u)}">${unitStatus(u)}</b></div>
   <div class="row"><span>Живучесть</span><b style="color:${hpCol(hp * 100)}">${Math.round(hp * 100)}%</b></div>${bar(hp, hpCol(hp * 100))}`;
     if (W) {
-      h += `<div class="row"><span>Боекомплект</span><b style="color:${u.am === 0 ? 'var(--rd)' : 'var(--tx)'}">${u.am} / ${W.am}</b></div>${bar(u.am / W.am, u.am === 0 ? 'var(--rd)' : '#6cc3ff')}`;
+      h += `<div class="row"><span>${W.carry != null ? (W.kind === 'gun' ? 'В ленте' : 'На пусковых') : 'Боекомплект'}</span><b style="color:${u.am === 0 ? 'var(--rd)' : 'var(--tx)'}">${u.am} / ${W.am}</b></div>${bar(u.am / W.am, u.am === 0 ? 'var(--rd)' : '#6cc3ff')}`;
+      if (W.carry != null) {
+        const c = u.carry || 0;
+        h += `<div class="row"><span>Запас в машине</span><b style="color:${c === 0 ? 'var(--rd)' : 'var(--tx)'}">${c} / ${W.carry}</b></div>${bar(c / W.carry, c === 0 ? 'var(--rd)' : '#9fd8ff')}`;
+        h += u.sup ? `<div class="row"><span>Подвоз со склада</span><b class="ac">≈ ${clock(u.sup)} · через ${fmtDur(u.sup - G.t)}</b></div>`
+          : `<div class="hint mu">Из запаса расчёт перезаряжается сам за ${fmtDur(W.swap)}. Когда пусто и там — подвоз со склада идёт ${fmtDur(UT[u.k].rl.haul[0])}–${fmtDur(UT[u.k].rl.haul[1])}${G.phase === 'prep' ? ' (днём пополнение сразу)' : ''}.</div>`;
+      }
       if (T.pool) h += `<div class="row mu"><span>Склад перехватчиков края</span><b class="${G.icptPool ? '' : 'bad'}">${G.icptPool}</b></div>`;
     }
     h += `<div class="row"><span>Командир</span><b>${c.trait}</b></div>
@@ -95,7 +101,8 @@ const DefenseUI = (() => {
       if (u.st === 'air' || u.patrol) h += `<button class="btn sm" data-a="ord" data-o="rtb">${u.patrol ? 'Снять патруль' : 'На площадку'}</button>`;
     }
     if (W) h += `<button class="btn sm ${G.mode && G.mode.t === 'cover' ? 'on' : ''}" data-a="mCover">Прикрыть объект</button>`;
-    if (W && u.am < W.am) h += `<button class="btn sm" data-a="ord" data-o="reload" ${G.budget < u.rc ? 'disabled' : ''}>Пополнить БК · ${num(u.rc)} млн</button>`;
+    if (W && !u.full && !u.sup) h += `<button class="btn sm" data-a="ord" data-o="reload" ${G.budget < u.rc ? 'disabled' : ''}>${W.carry != null && G.phase === 'night' ? 'Заказать подвоз' : 'Пополнить БК'} · ${num(u.rc)} млн</button>`;
+    if (T.pool) h += `<button class="btn sm" data-a="buyIcpt" ${G.budget < ICPT_LOT_COST ? 'disabled' : ''}>+${ICPT_LOT} на склад · ${ICPT_LOT_COST} млн</button>`;
     h += `<button class="btn sm" data-a="ord" data-o="cancel">Отставить</button>`;
     if (G.phase === 'prep') h += `<button class="btn sm warn" data-a="sell">Расформировать · +${Math.round(T.cost * .6)}</button>`;
     h += '</div>';
@@ -124,6 +131,12 @@ const DefenseUI = (() => {
     if (th.idLv >= 2) h += `<div class="lbl">Что известно о типе</div><div class="hint">${esc(T.d)}</div>`;
     else h += `<div class="lbl">Опознавание</div><div class="hint">Тип пока не установлен. Радар набирает данные, посты дают опознавание вблизи.</div>`;
     if (th.eng) h += `<div class="row"><span>По цели работают</span><b>${th.eng} ракет(ы) в воздухе</b></div>`;
+    if (['bomber', 'cruise', 'jet'].includes(th.cls) && th.idLv >= 1 && G.phase === 'night' && G.jets) {
+      const chasing = (G.air || []).some(j => j.tgt === th.id);
+      h += `<div class="lbl">Истребители · вылетов ${G.jets.left} из ${G.jets.max}</div>`
+        + (chasing ? '<div class="hint good">Дежурная пара уже идёт на перехват.</div>'
+          : `<div class="acts"><button class="btn sm pri" data-a="scramble" data-th="${th.id}" ${G.jets.left > 0 ? '' : 'disabled'}>Поднять дежурную пару</button></div>`);
+    }
     if (cap.length) {
       h += '<div class="lbl">Назначить задачу расчёту</div>';
       for (const u of cap) {
@@ -153,13 +166,23 @@ const DefenseUI = (() => {
     return h;
   }
 
+  function airHTML() {
+    if (G.phase !== 'night') return `<div class="hint mu">Ночью отсюда можно поднять дежурные пары: на перехват цели (кнопка в карточке цели) или на дежурство в воздухе над выбранным районом.</div>`;
+    const up = (G.air || []).length;
+    return `<div class="row"><span>Вылетов на ночь</span><b>${G.jets ? G.jets.left : 0} из ${G.jets ? G.jets.max : 0}</b></div>${up ? `<div class="row mu"><span>В воздухе</span><span>${up}</span></div>` : ''}
+    <div class="acts"><button class="btn sm ${G.mode && G.mode.t === 'jetcap' ? 'on' : ''}" data-a="mJetcap" ${G.jets && G.jets.left > 0 ? '' : 'disabled'}>Дежурство в воздухе</button></div>
+    <div class="hint mu">Пара висит над районом ${fmtDur(2400)} и сама атакует бомбардировщики, крылатые и реактивные цели в радиусе 110 км. Лучшее место — между фронтом и объектами, которые бомбят КАБ.</div>`;
+  }
+
   function objCard(o) {
     const def = G.units.filter(u => UT[u.k].w && dist(u, o) < UT[u.k].w.r);
     const bal = G.units.filter(u => UT[u.k].w && UT[u.k].w.rb && dist(u, o) < UT[u.k].w.rb);
     let h = `<div class="card">${iconHTML(o.type, 'cardic', 'obj')}<h3>${esc(o.n)}</h3>
   <div class="sub">${OT[o.type].n} · важность ${o.v}${o.city ? ' · ' + o.city.n : ''}</div>
   <div class="row"><span>Состояние</span><b style="color:${hpCol(o.hp)}">${Math.round(o.hp)}%</b></div>${bar(o.hp / 100, hpCol(o.hp))}
-  ${OT[o.type].en ? '<div class="row mu"><span>Входит в энергосистему края</span></div>' : ''}
+  <div class="lbl">Роль: ${esc(OT[o.type].role)}</div><div class="hint">${esc(OT[o.type].d)}</div>
+  <div class="row"><span>Сейчас</span><b class="ac" style="text-align:right">${objEffect(o.type)}</b></div>
+  ${o.type === 'air' ? airHTML() : ''}
   <div class="lbl">Прикрытие (${def.length})</div>`;
     h += def.length
       ? def.map(u => `<div class="fl" data-a="selu" data-id="${u.id}">
@@ -228,8 +251,9 @@ const DefenseUI = (() => {
         <p>Передано без оплаты. Нажмите и укажите точку на карте.</p>
         <button class="btn pri" data-a="buy" data-k="${k}" data-gift="1">Разместить</button></div>`;
       }
-      h += `<div class="gh">Закупка · бюджет ${Math.round(G.budget)} млн · склад перехватчиков ${G.icptPool}</div>`;
-      if (G.phase !== 'prep') h += '<div class="hint mu">Ночью новая техника приедет на позицию не сразу: марш плюс развёртывание.</div>';
+      h += `<div class="gh">Закупка · бюджет ${Math.round(G.budget)} млн</div>`;
+      h += `<div class="shop"><div class="row"><b>Склад перехватчиков «Сапсан»</b><span class="ac">${G.icptPool} шт.</span></div><p>Каждый день поставка +${ICPT_POOL_DAY}. Партию можно докупить сразу — она уходит на склад края.</p><button class="btn" data-a="buyIcpt" ${G.budget < ICPT_LOT_COST ? 'disabled' : ''}>Докупить ${ICPT_LOT} · ${ICPT_LOT_COST} млн</button></div>`;
+      if (G.phase !== 'prep') h += '<div class="hint mu">Ночью новый расчёт сначала формируют на складе (≈1,5 ч), потом он идёт маршем и разворачивается: готовность — через несколько часов.</div>';
       for (const k of SHOP_ORDER) {
         const T = UT[k], have = T.max ? G.units.filter(u => u.k === k).length : 0, full = T.max && have >= T.max, aff = G.budget >= T.cost && !full;
         h += `<div class="shop${aff ? '' : ' poor'}">
@@ -246,12 +270,15 @@ const DefenseUI = (() => {
   /* ---------- вкладка «Объекты» слева ---------- */
   function renderObjTab() {
     const arr = G.objs.slice().sort((a, b) => b.v - a.v);
-    let h = `<div class="hint mu">Энергосистема края: <b style="color:${hpCol(energy())}">${Math.round(energy())}%</b>. Если она рухнет, кампания заканчивается досрочно.</div>`;
+    const rs = regionState();
+    let h = `<div class="gh">Состояние края · <span style="color:${hpCol(rs.v)}">${Math.round(rs.v)}%</span></div>`
+      + Object.keys(REGION_W).map(k => `<div class="row"><span>${REGION_N[k]}</span><b style="color:${hpCol(rs.parts[k])}">${Math.round(rs.parts[k])}%</b></div>${bar(rs.parts[k] / 100, hpCol(rs.parts[k]))}`).join('')
+      + `<div class="hint mu">Исход кампании складывается из всех пяти опор. Досрочно она заканчивается, только если общее состояние ниже 28% и рушатся сразу две опоры. Пострадавшие: погибших ${G.civK || 0}, раненых ${G.civW || 0}.</div><div class="gh">Объекты</div>`;
     for (const o of arr) {
       const def = G.units.filter(u => UT[u.k].w && dist(u, o) < UT[u.k].w.r).length;
       h += `<div class="fl" data-a="selo" data-id="${o.id}" data-c="1">
       <span class="dot" style="background:${hpCol(o.hp)}"></span>
-      <span class="nm">${esc(o.n)}<br><span class="mu">${OT[o.type].n} · важность ${o.v} · прикрытие ${def}</span></span>
+      <span class="nm">${esc(o.n)}<br><span class="mu">${esc(OT[o.type].role)} · важность ${o.v} · прикрытие ${def}</span></span>
       <span class="mu" style="color:${hpCol(o.hp)}">${Math.round(o.hp)}%</span></div>`;
     }
     paint($('#lc_obj'), h);
@@ -308,7 +335,7 @@ const DefenseUI = (() => {
   <p>Кнопка «Тревога» резко снижает потери среди населения, но стоит ${ALARM_COST_H} млн в час и <b>изнашивает доверие</b>: если тревога висит часами впустую, люди перестают идти в укрытия, и в следующий раз она спасёт меньше. Противник это видит и специально устраивает ложные взлёты.</p>
 
   <h2>Экономика боя</h2>
-  <p>Ракета «Бастиона» — 4 млн, «Щита» — 0,5, «Крома» — 0,18, пулемёт — бесплатно. Противник пускает «Жало» по 0,05 и имитаторы по 0,012. Если вы сбиваете дроны дорогими ракетами, вы проигрываете, даже сбив всё. Режим огня «экономный» и дешёвые средства на маршрутах пролёта — основа обороны.</p>
+  <p>Ракета «Бастиона» — 2,5 млн, «Щита» — 0,4, «Крома» — 0,18, пулемёт — бесплатно. «Бастион» сам по беспилотникам не стреляет: только по ракетам, КАБ и самолётам, по остальному — при самообороне или по прямому приказу. Противник пускает «Жало» по 0,05 и имитаторы по 0,012. Если вы сбиваете дроны дорогими ракетами, вы проигрываете, даже сбив всё. Режим огня «экономный» и дешёвые средства на маршрутах пролёта — основа обороны.</p>
 
   <h2>Что стоит делать</h2>
   <ul>
@@ -321,7 +348,13 @@ const DefenseUI = (() => {
   <li>Погода (кнопка вверху): ветер ускоряет или тормозит «мопеды», снег их обледеняет, в туман вертолёты на земле, радары в дождь видят хуже.</li>
   <li>Вертолёту достаточно один раз дать сектор — точку, объект или свой ЗРК. Или маршрут: «Патрулирование», затем клики по карте — до 4 зон, ПКМ или Enter — готово. Дальше он сам ищет мелочь, ходит на заправку и возвращается.</li>
   <li>FPV-дроны охотятся за техникой у границы, а вглубь их довозит «Улей» — собьёте носитель, рой ослепнет. Лучшая защита — РЭБ «Туман» рядом и пулемёты.</li>
-  <li>КАБ сбрасывают над передним краем, они планируют до 95 км: под ударом техника у фронта и ближние объекты (Ставненская ТЭС). Сбить бомбу может только ЗРК, а «Щит» до 65 км от линии фронта или «Бастион» до 110 км иногда сбивают сам самолёт-носитель.</li>
+  <li>КАБ сбрасывает бомбардировщик «Грифон»: сеть РЛС видит его на подлёте, на карте — самолёт и вероятный район сброса. Бомбы планируют до 95 км. Сбить бомбу трудно, а вот самолёт до сброса — реально: «Щит» достаёт его на 60 км, «Бастион» — на 105 км, и все несброшенные бомбы падают вместе с ним.</li>
+  <li>МОГ и ПЗРК несут запас: лента и 90 очередей в кузове, 4 ракеты на пусковых и 10 в машине. Отстрелялись полностью — подвоз со склада идёт 2–3 часа. Новый расчёт, купленный ночью, приезжает через несколько часов.</li>
+  <li>В городах и посёлках технику трудно найти разведке и FPV, но удар по такой позиции ложится на жилые кварталы.</li>
+  <li>Каждый объект работает на оборону: порт удешевляет боекомплект и даёт поставки партнёров, НПЗ — топливо для маршей и вертолётов, авиабаза — дежурные пары истребителей, железнодорожный узел — подвоз БК, перехватчики и новые расчёты, завод — доход и ремонт техники, водозабор — воду для пожарных и спокойствие людей. Что именно даёт объект сейчас, видно в его карточке и в разборе ночи.</li>
+  <li>Истребители поднимаются с авиабазы: на конкретную цель (кнопка в карточке бомбардировщика или ракеты) или на дежурство над районом. Пара летит быстрее бомбардировщика, но вылетов за ночь мало.</li>
+  <li>Тяжёлая техника ходит по дорогам: марш строится по сети трасс, грунтовок и улиц.</li>
+  <li>Карта масштабируется глубоко: вблизи видны улицы, деревни и подписи посёлков, а значки техники становятся подробными.</li>
   <li>У видимых ракет на карте — сектор курса и вероятный объект со временем подлёта, у баллистики — точка падения. Это прогноз по курсу: крылатая может довернуть на маршруте.</li>
   <li>Пулемёты и ЗСУ бьют дальше, чем раньше, но точно — только вблизи (до 40% дальности).</li>
   <li>Каждый день партнёры предлагают на выбор одну из трёх поставок (вкладка «Снабжение»).</li>

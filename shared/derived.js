@@ -65,6 +65,63 @@ function integrity() {
   return n ? s / n * 100 : 100;
 }
 
+const REGION_W = { en: .28, obj: .2, mor: .14, civ: .16, def: .22 };
+
+function regionState() {
+  const civK = G.civK || 0, civW = G.civW != null ? G.civW : Math.max(0, (G.civTotal || 0) - civK);
+  const str = (G.units || []).reduce((a, u) => a + (UT[u.k].fake ? 0 : UT[u.k].cost * clamp(u.hp / UT[u.k].hp, 0, 1)), 0);
+  const parts = {
+    en: energy(),
+    obj: integrity(),
+    mor: G.morale == null ? 70 : G.morale,
+    civ: clamp(100 - civK * .9 - civW * .12, 0, 100),
+    def: G.str0 ? clamp(str / G.str0 * 100, 0, 100) : 100
+  };
+  let v = 0;
+  for (const k in REGION_W) v += parts[k] * REGION_W[k];
+  return { v, parts };
+}
+
+const REGION_N = { en: 'энергосистема', obj: 'объекты', mor: 'дух края', civ: 'население', def: 'силы ПВО' };
+
+const regionCollapse = () => { const r = regionState(); return r.v < 28 && Object.values(r.parts).filter(x => x < 30).length >= 2 };
+
+function objF(type) {
+  let s = 0, n = 0;
+  for (const o of G.objs) if (o.type === type) { s += o.hp * o.v; n += 100 * o.v }
+  return n ? s / n : 1;
+}
+
+const OBJ_FX = {
+  reloadMul: () => 1 + (1 - objF('port')) * .8,
+  offersN: () => objF('port') >= .5 ? 3 : objF('port') >= .2 ? 2 : 1,
+  marchMul: () => .55 + .45 * objF('oil'),
+  refuelMul: () => 1 + (1 - objF('oil')) * 1.5,
+  jets: () => objF('air') >= .7 ? 2 : objF('air') >= .35 ? 1 : 0,
+  haulMul: () => 1 + (1 - objF('rail')) * 1.2,
+  poolDay: () => Math.round(ICPT_POOL_DAY * (.4 + .6 * objF('rail'))),
+  formMul: () => 1 + (1 - objF('rail')),
+  plantBudget: () => Math.round(30 * objF('plant')),
+  unitRepMul: () => 1.6 - .6 * objF('plant'),
+  waterFire: () => .35 + .65 * objF('water'),
+  waterMorale: () => (1 - objF('water')) * 8
+};
+
+function objEffect(type) {
+  const f = Math.round(objF(type) * 100);
+  switch (type) {
+    case 'port': return `пополнение БК ×${OBJ_FX.reloadMul().toFixed(2)} к цене, поставок на выбор: ${OBJ_FX.offersN()}`;
+    case 'oil': return `марши ${Math.round(OBJ_FX.marchMul() * 100)}% скорости, заправка вертолёта ×${OBJ_FX.refuelMul().toFixed(1)}`;
+    case 'air': return `дежурных вылетов истребителей за ночь: ${OBJ_FX.jets()}`;
+    case 'rail': return `подвоз БК ×${OBJ_FX.haulMul().toFixed(1)} по времени, перехватчиков в день: ${OBJ_FX.poolDay()}, новые расчёты ночью ×${OBJ_FX.formMul().toFixed(1)} дольше`;
+    case 'plant': return `доход +${OBJ_FX.plantBudget()} млн в день, ремонт техники ×${OBJ_FX.unitRepMul().toFixed(2)} к цене`;
+    case 'water': return `пожарные работают на ${Math.round(OBJ_FX.waterFire() * 100)}%${f < 100 ? `, дух края −${num(OBJ_FX.waterMorale())} в день` : ''}`;
+    default: return `энергосистема края ${Math.round(energy())}%`;
+  }
+}
+
+const FX_TYPES = ['port', 'oil', 'air', 'rail', 'plant', 'water'];
+
 /* ---------- оборона ---------- */
 /** тяжёлая техника ходит только по дорогам */
 const HEAVY_UNITS = ['shield', 'bastion', 'horizon', 'spaag', 'decoy', 'krom', 'cp'];
@@ -80,6 +137,8 @@ const SPOT_R = 1.5;
 function reachable(u, p) {
   if (!HEAVY_UNITS.includes(u.k)) return true;
   if ((u.spots || []).some(s => dist(s, p) < SPOT_R)) return true;
+  const st = settleAt(p);
+  if (st && !st.village) return true;
   return roadDist(p).d <= ROAD_REACH;
 }
 
@@ -94,7 +153,7 @@ const DAY_REP = 2;
 /** сколько даст дневной ремонт: разрушенное (меньше 25%) восстанавливают вдвое медленнее */
 const repGain = o => o.hp < 25 ? REPAIR_HP / 2 : REPAIR_HP;
 /** стоимость ремонта техники днём (мгновенно) */
-const unitRepCost = u => Math.max(1, Math.round(UT[u.k].cost * .15 * (1 - u.hp / UT[u.k].hp)));
+const unitRepCost = u => Math.max(1, Math.round(UT[u.k].cost * .15 * (1 - u.hp / UT[u.k].hp) * OBJ_FX.unitRepMul()));
 
 const canBuy = k => G.budget >= UT[k].cost;
 

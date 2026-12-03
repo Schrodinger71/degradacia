@@ -175,14 +175,15 @@ function receive(u, o) {
           { l: 'Отмена', f: () => say(u, 'Принял, остаёмся на месте.') }], 0, 'road');
         return;
       }
-      const city = inCity(p);
-      if (city && T.w && T.w.kind === 'missile' && !sk.city) {
-        ask(u, `Точка в жилой застройке (${city.n}). Обломки перехваченных целей будут падать на дома. Подтверждаете позицию?`,
+      const city = settleAt(p);
+      if (city && !city.village && (T.radar || (T.w && T.w.kind === 'missile')) && !sk.city) {
+        ask(u, `Точка в застройке (${city.n}). Среди домов нас трудно найти разведке, но удар по позиции и обломки перехваченных целей лягут на жилые кварталы. Подтверждаете позицию?`,
           [{ l: 'Подтверждаю', f: () => receive(u, { ...o, ok: 1, sk: { ...sk, city: 1 } }) },
           { l: 'Отмена', f: () => say(u, 'Принял, остаёмся.') }], 1, 'city');
         return;
       }
-      const eta = dist(u, p) / T.sp;
+      const path = planMarch(u, p);
+      const eta = marchTime(u, path);
       if (eta > 4800 && !sk.long) {
         ask(u, `Марш займёт ${fmtDur(eta)} и ещё ${fmtDur(T.dep)} на развёртывание. Всё это время мы вне боя. Подтверждаете?`,
           [{ l: 'Подтверждаю', f: () => receive(u, { ...o, ok: 1, sk: { ...sk, long: 1 } }) },
@@ -199,8 +200,8 @@ function receive(u, o) {
           return;
         }
       }
-      startMove(u, p);
-      say(u, lineFor(u, 'move', { sq: sq(p), eta: fmtDur(eta) }));
+      startMove(u, p, path);
+      say(u, lineFor(u, 'move', { sq: sq(p), eta: fmtDur(eta) }) + (path.length > 2 ? ' Идём по дорогам.' : ''));
       break;
     }
     case 'radar': {
@@ -241,7 +242,7 @@ function receive(u, o) {
       if (d <= need) { u.cover = ob.id; say(u, `«${ob.n}» в нашей зоне, ${num(d)} км. Беру под приоритетное прикрытие.`); break }
       const k = (T.w.kind === 'gun' ? Math.min(1, T.w.r * .5) : T.w.r * .35) / d;
       const p = nudgeOwn({ x: ob.x + (u.x - ob.x) * k, y: ob.y + (u.y - ob.y) * k });
-      ask(u, `«${ob.n}» вне нашей зоны (${num(d, 0)} км). Предлагаю позицию в кв. ${sq(p)}: марш ~${fmtDur(dist(u, p) / T.sp)}.`,
+      ask(u, `«${ob.n}» вне нашей зоны (${num(d, 0)} км). Предлагаю позицию в кв. ${sq(p)}: марш ~${fmtDur(marchTime(u, planMarch(u, p)))}.`,
         [{ l: 'Выдвигайтесь', f: () => { u.cover = ob.id; receive(u, { t: 'move', p, ok: 1, sk: { eng: 1 } }) } },
         { l: 'Отмена', f: () => say(u, 'Принял, остаёмся.') }], 0, 'cover');
       break;
@@ -258,10 +259,18 @@ function receive(u, o) {
     }
     case 'reload': {
       if (!T.w) return;
-      if (u.am >= T.w.am) { say(u, 'Боекомплект полный.', 'm'); return }
+      if (ammoFull(u)) { say(u, 'Боекомплект полный.', 'm'); return }
+      if (u.sup) { say(u, `Подвоз уже в пути, прибытие ≈ ${clock(u.sup.at)}.`, 'm'); return }
       if (!reloadNeed(u)) { say(u, 'Склад перехватчиков пуст: пополнять нечем. Ждём поставки.', 'w'); return }
       const cost = reloadCost(u);
       if (G.budget < cost) { say(u, `На пополнение нужно ${num(cost)} млн, а средств нет.`, 'w'); return }
+      if (hauled(u)) {
+        G.budget -= cost;
+        const tz = nearSupport(u, 'reload');
+        u.sup = { at: G.t + haulTime(u) };
+        say(u, `Заявку принял склад. ${tz ? `ТЗМ «${esc(tz.crew.cs)}» рядом, привезёт быстрее: ` : 'Машина со склада выехала: '}прибытие ≈ ${clock(u.sup.at)}. ${u.am + (u.carry || 0) ? 'Пока работаем остатком.' : 'До подвоза стрелять нечем.'}`);
+        break;
+      }
       if (!sk.x && engagedNow(u)) {
         ask(u, `Работаем по целям. Перезарядка займёт ${fmtDur(reloadTime(u))}. Сейчас или после отбоя?`,
           [{ l: 'Сейчас', f: () => receive(u, { ...o, sk: { x: 1 } }) },
@@ -302,7 +311,7 @@ function receive(u, o) {
     }
     case 'cancel': {
       u.after = []; u.assign = null;
-      if (u.st === 'move') { u.dest = null; u.st = 'deploy'; u.stT = G.t + UT[u.k].dep * .6; markSpot(u) }
+      if (u.st === 'move') { u.dest = null; u.path = null; u.st = 'deploy'; u.stT = G.t + UT[u.k].dep * .6; markSpot(u) }
       say(u, 'Отставить принял.');
       break;
     }
@@ -324,19 +333,24 @@ function nearSupport(u, kind) {
 
 /* ---------- склад перехватчиков края ----------
    «Сапсаны» (UT.pool) пополняются только со склада G.icptPool: на старте
-   ICPT_POOL0 аппаратов, каждый день +ICPT_POOL_DAY. Пуст склад — пусты пусковые. */
-const ICPT_POOL0 = 24, ICPT_POOL_DAY = 10;
+   ICPT_POOL0 аппаратов, каждый день +ICPT_POOL_DAY, партию ICPT_LOT можно докупить. */
 
-/** сколько можно дозарядить сейчас (для «Сапсана» — сколько есть на складе) */
+const hauled = u => !!UT[u.k].w && UT[u.k].w.carry != null;
+
+function ammoFull(u) {
+  const W = UT[u.k].w;
+  return !W || (u.am >= W.am && (!hauled(u) || (u.carry || 0) >= W.carry));
+}
+
 function reloadNeed(u) {
-  const T = UT[u.k], need = T.w.am - u.am;
+  const T = UT[u.k], need = T.w.am - u.am + (hauled(u) ? T.w.carry - (u.carry || 0) : 0);
   return T.pool ? Math.min(need, Math.max(0, G.icptPool || 0)) : need;
 }
 
-/** снять со склада и вернуть, до скольких зарядится расчёт */
 function reloadTake(u) {
-  const n = reloadNeed(u);
-  if (UT[u.k].pool) G.icptPool -= n;
+  const T = UT[u.k], n = reloadNeed(u);
+  if (T.pool) G.icptPool -= n;
+  if (hauled(u)) { u.carry = T.w.carry; u.sup = null; return T.w.am }
   return u.am + n;
 }
 
@@ -345,21 +359,66 @@ function reloadCost(u) {
   if (!T.w) return 0;
   let c = (T.w.mc ? reloadNeed(u) * T.w.mc : (T.rl.c || 0)) * RELOAD_MUL;
   if (nearSupport(u, 'reload')) c *= .75;
-  if (G.ammoDeal) c *= .5;   /* эшелон ракет от партнёров */
+  if (G.ammoDeal) c *= .5;
+  c *= OBJ_FX.reloadMul();
   return c;
 }
 
 function reloadTime(u) {
   const T = UT[u.k];
+  if (hauled(u)) return (T.rl.haul[0] + T.rl.haul[1]) / 2 * (nearSupport(u, 'reload') ? .6 : 1) * OBJ_FX.haulMul();
   let t = T.rl.t * (1 + u.crew.fat * .3);
   if (nearSupport(u, 'reload')) t *= .5;
   return t;
 }
 
-function startMove(u, p) {
+function haulTime(u) {
+  const H = UT[u.k].rl.haul;
+  return R(H[0], H[1]) * (nearSupport(u, 'reload') ? .6 : 1) * (1 + G.jam * .3) * OBJ_FX.haulMul();
+}
+
+function buyInterceptors() {
+  if (G.phase !== 'prep' && G.phase !== 'night') return { ok: false, error: 'не время' };
+  if (G.budget < ICPT_LOT_COST) { toast('Не хватает бюджета', 'i'); return { ok: false, error: 'нет бюджета' } }
+  G.budget -= ICPT_LOT_COST;
+  G.icptPool = (G.icptPool || 0) + ICPT_LOT;
+  hq(`Закуплена партия перехватчиков «Сапсан»: +${ICPT_LOT} на склад края (${G.icptPool}).`, 'g');
+  return { ok: true };
+}
+
+const OFFROAD = { heavy: .35, light: .55 };
+
+function planMarch(u, p) {
+  const T = UT[u.k], dest = { x: p.x, y: p.y };
+  if (T.air) return [dest];
+  const heavy = HEAVY_UNITS.includes(u.k), off = heavy ? OFFROAD.heavy : OFFROAD.light;
+  const direct = dist(u, p);
+  const r = direct > 2.5 ? roadRoute(u, p) : null;
+  if (!r) return [{ ...dest, k: off }];
+  const a = r.pts[0], b = r.pts[r.pts.length - 1];
+  const tRoad = dist(u, a) / off + r.cost + dist(b, p) / off;
+  if (!heavy && direct / off <= tRoad) return [{ ...dest, k: off }];
+  const path = [];
+  if (dist(u, a) > .05) path.push({ x: a.x, y: a.y, k: off });
+  for (let i = 1; i < r.pts.length; i++) path.push({ x: r.pts[i].x, y: r.pts[i].y, k: .95 });
+  if (dist(b, p) > .05) path.push({ ...dest, k: off });
+  if (!path.length) path.push({ ...dest, k: off });
+  return path;
+}
+
+function marchTime(u, path) {
+  const T = UT[u.k];
+  let t = 0, c = u;
+  for (const q of path) { t += dist(c, q) / (T.sp * (q.k || 1)); c = q }
+  return t / ((G.weather.march || 1) * OBJ_FX.marchMul());
+}
+
+function startMove(u, p, path) {
   u.dest = { x: p.x, y: p.y };
+  u.path = path || planMarch(u, p);
   u.st = UT[u.k].air ? 'air' : 'move';
-  u.h = Math.atan2(p.y - u.y, p.x - u.x);
+  const f = u.path[0] || p;
+  u.h = Math.atan2(f.y - u.y, f.x - u.x);
   u.moved = true;
 }
 
@@ -382,6 +441,7 @@ function prepExec(u, o) {
   else if (o.t === 'roe') u.roe = o.v;
   else if (o.t === 'cover') u.cover = o.obj.id;
   else if (o.t === 'reload') {
+    if (!T.w || ammoFull(u)) return;
     const c = reloadCost(u);
     if (G.budget < c) { toast('Не хватает бюджета', 'i'); return }
     if (!reloadNeed(u)) { toast('Склад перехватчиков пуст', 'i'); return }

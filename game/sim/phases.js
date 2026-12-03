@@ -39,12 +39,12 @@ function alarmStep(dt) {
       if (G.falseRun > 1500) {
         S.falseAlarm += dt;
         G.alarmTrust = Math.max(.2, G.alarmTrust - dt / (3600 * 5));
-        moraleAdd(-dt / 1200);
+        moraleAdd(-dt / 3600 * 1.2);
       }
     } else G.falseRun = 0;
   } else {
     G.falseRun = 0;
-    if (threatNearCities(22)) { S.uncovered += dt; moraleAdd(-dt / 600 * 1.5) }
+    if (threatNearCities(22)) { S.uncovered += dt; moraleAdd(-dt / 3600 * 2.5) }
   }
   if (G.budget < 0 && G.alarm) {
     G.budget = 0;
@@ -58,11 +58,11 @@ function alarmStep(dt) {
 /* ---------- подготовка ---------- */
 function startPrep(first) {
   G.phase = 'prep'; G.t = 0; G.speed = 0;
-  G.threats = []; G.miss = []; G.comms = []; G.reqs = []; G.intelQ = []; G.ready = {}; G.fatQ = []; G.fatT = 0; G.wxTrans = null;
+  G.threats = []; G.miss = []; G.air = []; G.comms = []; G.reqs = []; G.intelQ = []; G.ready = {}; G.fatQ = []; G.fatT = 0; G.wxTrans = null;
   G.alarm = false; G.alarmT = 0; G.falseRun = 0;
   G.ammoDeal = 0; G.crewBonus = 0; G.offers = []; G.offerTaken = false;
   G.dayRep = DAY_REP;
-  if (!first) G.icptPool = (G.icptPool || 0) + ICPT_POOL_DAY;
+  if (!first) G.icptPool = (G.icptPool || 0) + OBJ_FX.poolDay();
   G.alarmTrust = Math.min(1, G.alarmTrust + .25);
 
   planWeather();
@@ -70,7 +70,10 @@ function startPrep(first) {
   for (const u of G.units) {
     u.moved = false; u.after = []; u.assign = null;
     u.crew.fat *= .25;
-    if (u.st !== 'ready') { u.st = 'ready'; u.dest = null; u.rtb = 0 }
+    if (u.st === 'reload' && u.rlAm != null) u.am = u.rlAm;
+    u.rlAm = null; u.swap = 0;
+    if (u.sup && UT[u.k].w) { u.am = UT[u.k].w.am; u.carry = UT[u.k].w.carry; u.sup = null }
+    if (u.st !== 'ready') { u.st = 'ready'; u.dest = null; u.path = null; u.rtb = 0 }
     if (UT[u.k].air) u.fuel = UT[u.k].fuel;
     u.burn = (u.shots || 0) + ((u.emit || 0) > 1500 ? 2 : 0);
     u.seenT.clear(); u.det.clear(); u.emit = 0; u.reqT = {}; u.sayT = {};
@@ -93,6 +96,7 @@ function startNight2() {
   for (const o of G.objs) { o.hitT = -1e9; o.ff = null; o.rw = null }
   for (const u of G.units) { u.fix = null; u.nk = 0 }
   resetCrews();
+  G.jets = { left: OBJ_FX.jets(), max: OBJ_FX.jets() };
   /* вертолёты с постоянной задачей взлетают сами */
   for (const u of G.units) if (UT[u.k].air && u.patrol && u.patrol.keep && u.st === 'ready') {
     if (G.weather.heli) { u.st = 'air'; u.dest = null; u.chase = null }
@@ -140,7 +144,7 @@ function step(dt) {
     G.hadBal = vis.some(th => th.cls === 'ballistic' || th.cls === 'aeroball');
     G.det = vis.length;
   }
-  unitsStep(dt); missStep(dt);
+  unitsStep(dt); missStep(dt); jetStep(dt);
 
   if (G.t >= NIGHT_LEN && (!G.threats.some(th => !th.dead) || G.t > NIGHT_LEN + 2400)) {
     hq(MODE.text.dawn(), 'hq');

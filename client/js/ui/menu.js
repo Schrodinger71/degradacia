@@ -25,6 +25,7 @@ function menuHTML() {
     <div class="mbox">
       <h1>НОЧНОЙ РУБЕЖ</h1>
       <div class="msub">${esc(LORE.region)}, республика ${esc(LORE.country)} · пять ночей воздушной войны</div>
+      <div class="mnick"><label for="menuNick">Ваш ник</label><input id="menuNick" maxlength="24" placeholder="Позывной для чата" autocomplete="nickname" spellcheck="false" value="${esc(Nick.get())}"><span class="mu">виден другим игрокам в чате и списке игроков</span></div>
       <div class="mgrid">${cards}</div>
       <div class="mjoin">
         <span>Сохранение:</span>
@@ -70,9 +71,11 @@ function inviteLink(kind) {
 }
 
 /* ---------- вход в партию ---------- */
-function createGame(mode, role) { Net.send({ t: 'create', mode, role: role || SERVER_MODES[mode].role }) }
+function takeMenuNick() { const i = document.getElementById('menuNick'); if (i && Nick.clean(i.value) !== Nick.get()) Nick.set(i.value) }
 
-function joinGame(room, role) { Net.send({ t: 'join', room: String(room).toUpperCase(), role: role || undefined }) }
+function createGame(mode, role) { takeMenuNick(); Net.send({ t: 'create', mode, role: role || SERVER_MODES[mode].role, nick: Nick.get() }) }
+
+function joinGame(room, role) { takeMenuNick(); Net.send({ t: 'join', room: String(room).toUpperCase(), role: role || undefined, nick: Nick.get() }) }
 
 /** сервер подтвердил вход: интерфейс стороны, журналы, открытое окно */
 function enterGame(m) {
@@ -109,6 +112,7 @@ function initMenu() {
       if (c.length === 4) joinGame(c); else toast('Код партии — четыре буквы', 'i');
     }
     else if (a === 'menu') showMenu();
+    else if (a === 'players') Chat.people();
     else if (a === 'resumeGame') hideMenu();
     else if (a === 'copyLink') {
       const kind = el.dataset.v || 'other', link = inviteLink(kind);
@@ -124,6 +128,7 @@ function initMenu() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'joinCode') $('[data-a="joinCode"]').click();
   });
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'menuNick') takeMenuNick() });
 }
 
 /* ---------- сохранение и загрузка ---------- */
@@ -151,7 +156,7 @@ function loadSaveFile(file) {
     let f;
     try { f = JSON.parse(rd.result) } catch (e) { toast('Файл повреждён', 'i'); return }
     if (!f || f.game !== 'night-raid') { toast('Это не сохранение «Ночного рубежа»', 'i'); return }
-    Net.send({ t: 'load', file: f, role: f.role });
+    Net.send({ t: 'load', file: f, role: f.role, nick: Nick.get() });
     toast('Загружаем партию…', 'i');
   };
   rd.readAsText(file);

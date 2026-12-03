@@ -80,7 +80,7 @@ const AttackAI = (() => {
     }
     for (const u of G.units) {
       const T = UT[u.k];
-      if (!T.w || u.am >= T.w.am || !reloadNeed(u)) continue;
+      if (!T.w || ammoFull(u) || !reloadNeed(u)) continue;
       const c = reloadCost(u);
       if (G.budget - c < 20) continue;
       G.budget -= c; u.am = reloadTake(u);
@@ -165,6 +165,11 @@ const AttackAI = (() => {
         if (!bal && u.radar === 'on' && u.emit > 700) u.radar = 'off';
       }
       if (u.k === 'horizon' && u.hp < UT.horizon.hp * 0.4 && u.radar === 'on') u.radar = 'cue';
+    }
+    if (G.jets && G.jets.left > 0 && jetsReady() && airbase()) {
+      const b = airbase();
+      const tgt = G.threats.find(th => !th.dead && !th.eng && G.t - th.seen < 10 && th.idLv >= 1 && (th.cls === 'bomber' || (th.cls === 'cruise' && chance(.3))) && dist(th, b) < 400);
+      if (tgt) scramble(tgt);
     }
     defShiftScreen();
     flushContacts();

@@ -51,7 +51,7 @@ const DefensePrep = (() => {
       const u = pick(G.units.filter(x => x.k === 'mog' || x.k === 'post'));
       if (!u) return;
       hq(`Расчёт «${esc(u.crew.cs)}» снят и передан соседнему краю по приказу командования.`, 'w');
-      G.units.splice(G.units.indexOf(u), 1);
+      G.units.splice(G.units.indexOf(u), 1); UIDX_N = -1;
       G.budget += Math.round(UT[u.k].cost * .5);
     }});
 
@@ -85,7 +85,7 @@ const DefensePrep = (() => {
     if (sams.length) all.push({ t: 'ammo', n: 'Эшелон зенитных ракет', d: `Полный боекомплект всем ЗРК и ПЗРК (${sams.length} расч.) бесплатно, плюс запас: на ближайшую ночь пополнение вдвое дешевле.` });
     if (dmg.length) all.push({ t: 'repair', n: 'Энергетики соседних краёв', d: `Все повреждённые объекты (${dmg.length}) +20% к состоянию.` });
     all.push({ t: 'crew', n: 'Бригады ДСНС и ремонтники', d: 'Сегодня +1 ремонтная бригада, на ближайшую ночь +2 пожарные и +2 ремонтные.' });
-    G.offers = shuffled(all).slice(0, 3);
+    G.offers = shuffled(all).slice(0, OBJ_FX.offersN());
     G.offerTaken = false;
   }
 

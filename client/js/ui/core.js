@@ -134,7 +134,8 @@ const ST_N = { ready: 'в боевой готовности', deploy: 'разв�
 function unitStatus(u) {
   let s = ST_N[u.st] || u.st;
   if (u.st === 'deploy' || u.st === 'reload' || u.st === 'refuel') s += ' · ' + fmtDur(u.stT - G.t);
-  if (u.st === 'move' && u.dest) s += ' · ~' + fmtDur(dist(u, u.dest) / UT[u.k].sp);
+  if (u.st === 'move' && u.dest) s += ' · ~' + fmtDur(u.eta != null ? u.eta : dist(u, u.dest) / UT[u.k].sp);
+  if (u.sup && G.phase === 'night') s += ' · подвоз ≈ ' + clock(u.sup);
   if (u.st === 'air') s += ' · топливо ' + fmtDur(u.fuel);
   return s;
 }

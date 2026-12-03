@@ -49,7 +49,7 @@ const BaseMode = {
   checkStart() { return { ok: G.phase === 'prep' } },
   debrief() { G.phase = 'debrief'; G.speed = 0 },
   finalScreen() { G.phase = 'final' },
-  campaignOver() { return G.night >= NIGHTS_TOTAL || energy() < 15 },
+  campaignOver() { return G.night >= NIGHTS_TOTAL || regionCollapse() },
   onNightOpen() { }, onThreatKilled() { }, onNavLost() { }, onLaunch() { }, onBrood() { }, onCrash() { },
 
   commands: {}

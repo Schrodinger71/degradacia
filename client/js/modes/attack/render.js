@@ -64,8 +64,12 @@ const AttackRender = (() => {
       const dead = k.dead;
       const q = w2s(k);
       if (!onScreen(q, 30)) continue;
-      /* контакт разведки: плашка с профилем; чем увереннее разведка, тем ярче */
-      const W = clamp(s * 5.2, 32, 92), H = W * .62;
+      const W = unitPx(s), H = (W || 14) * .62;
+      if (!W) {
+        drawMarker(cx, q.x, q.y, unitShape(k.type), dead ? '#ff5b47' : k.conf > .75 ? '#ffb45a' : '#c98b6a', false, 5.5);
+        if (dead) { cx.strokeStyle = '#ff5b47'; cx.lineWidth = 1.6; cx.beginPath(); cx.moveTo(q.x - 6, q.y - 6); cx.lineTo(q.x + 6, q.y + 6); cx.moveTo(q.x + 6, q.y - 6); cx.lineTo(q.x - 6, q.y + 6); cx.stroke() }
+        continue;
+      }
       drawPlate(cx, q.x, q.y, W, H, dead ? '#ff5b47' : k.conf > .75 ? '#ffb45a' : '#c98b6a', false);
       drawIcon(cx, T.ic, q.x, q.y, W * .86, dead ? 'dead' : 'enemy', false, dead ? .7 : .45 + .55 * k.conf);
       if (dead) {
@@ -81,7 +85,8 @@ const AttackRender = (() => {
     }
   }
 
-  function drawTracksTail() {
+  function drawTracksTail(s) {
+    drawDropZones(s, true);
     if (!G.showRoutes) return;
     for (const th of G.threats) {
       if (th.dead) continue;
@@ -104,8 +109,8 @@ const AttackRender = (() => {
       const q = w2s(th);
       if (!onScreen(q, 50)) continue;
       const col = AIR_COL[th.cls] || '#fff';
-      const big = ['cruise', 'ballistic', 'aeroball'].includes(th.cls);
-      const L = clamp(s * (big ? 3 : 2.2), big ? 16 : 13, big ? 54 : 40) * (AIR_SIZE[th.cls] || 1);
+      const big = ['cruise', 'ballistic', 'aeroball', 'bomber'].includes(th.cls);
+      const L = airPx(s, big) * (AIR_SIZE[th.cls] || 1);
       cx.save(); cx.translate(q.x, q.y); cx.rotate(Math.atan2(th.hy, th.hx));
       drawAir(cx, th.cls, col, L, GANIM, th);
       cx.restore();

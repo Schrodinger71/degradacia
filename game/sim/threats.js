@@ -14,7 +14,7 @@ const LOW_CRASH = .00022;
    срезается дугой, как у настоящего аппарата. На подлёте к цели
    (последняя точка) поворот круче, а вплотную — пикирование прямо в неё,
    чтобы не кружить вокруг. Баллистика летит по прямой. */
-const TURN_R = { drone: 1.2, decoy: 1.2, loiter: .8, jet: 2.5, recon: 1.5, ewuav: 1.8, arm: 1.5, cruise: 3, fpv: .15, mother: 1.2, kab: 4 };
+const TURN_R = { drone: 1.2, decoy: 1.2, loiter: .8, jet: 2.5, recon: 1.5, ewuav: 1.8, arm: 1.5, cruise: 3, fpv: .15, mother: 1.2, kab: 4, bomber: 5 };
 
 function flyTurning(th, step, r) {
   while (th.path.length > 1 && dist(th, th.path[0]) < Math.max(r * .9, step)) th.path.shift();
@@ -34,6 +34,7 @@ function flyTurning(th, step, r) {
 
 function spawnThreat(q) {
   const T = TT[q.k];
+  if (T.carrier && !q.drop) { carrierSortie(q); return }
   let alt = T.prof;
   /* игрок налёта может поднять дроны на 2–3 км (флаг пакета) */
   if ((T.cls === 'drone' || T.cls === 'decoy') && q.high) alt = 'mid';
@@ -41,8 +42,6 @@ function spawnThreat(q) {
   /* крылатая ракета высоким профилем: игрок налёта выбирает сам, ИИ — иногда */
   const hiAlt = T.cls === 'cruise' && (q.high || (!MODE.humans.includes('atk') && chance(.2)));
   if (hiAlt) alt = 'high';
-  /* КАБ: самолёт-носитель над передним краем рискует попасть под ЗРК */
-  if (T.carrier && carrierLost(q)) return;
   const th = {
     id: G.idc++, k: q.k, cls: T.cls, x: q.x, y: q.y, sx: q.x, sy: q.y,
     path: q.path.map(p => ({ x: p.x, y: p.y })), tgt: q.tgt, gid: q.gid,
@@ -54,41 +53,85 @@ function spawnThreat(q) {
   if (hiAlt) th.hiAlt = 1;
   const p = th.path[0], d = Math.hypot(p.x - th.x, p.y - th.y) || 1;
   th.hx = (p.x - th.x) / d; th.hy = (p.y - th.y) / d;
+  if (T.carrier && chance(KAB_DUD)) {
+    th.lost = true; th.dud = 1;
+    const k = R(.15, .6);
+    th.path = [{ x: th.x + (p.x - th.x) * k + R(-2, 2), y: th.y + (p.y - th.y) * k + R(-2, 2) }];
+  }
   G.threats.push(th);
   S.launched[q.k]++;
   const g = E.groups.find(g => g.id === q.gid);
   if (g) g.launched++;
+  return th;
 }
 
-/* ---------- КАБ: носитель над передним краем ----------
-   Один раз на пакет: если к месту сброса (с запасом 30 км на высоту
-   носителя) достаёт работающий «Щит» или «Бастион», самолёт могут сбить до сброса — весь пакет пропадает. */
-function carrierLost(q) {
+const KAB_DUD = .08;
+const BOMB_GAP = [5, 9];
+
+function carrierSortie(q) {
   const g = E.groups.find(x => x.id === q.gid);
-  if (g && g.carrier) return g.carrier === 'lost';
-  let u = null;
-  for (const v of G.units) {
-    if ((v.k !== 'shield' && v.k !== 'bastion') || v.st !== 'ready' || !v.rOn || !v.am) continue;
-    /* самолёт идёт на высоте: ЗРК достаёт его дальше, чем низкую цель */
-    if (dist(v, q) < UT[v.k].w.r + 30) { u = v; break }
+  if (g && g.carrier === 'lost') { g.lost++; return }
+  const bombs = [q, ...E.queue.filter(x => x.gid === q.gid)];
+  E.queue = E.queue.filter(x => x.gid !== q.gid);
+  const D = { x: clamp(q.x + R(-7, 5), 300, borderX(q.y) + 14), y: clamp(q.y + R(-9, 9), 8, WH - 20) };
+  const a = R(-.6, .6), a2 = a + R(-.7, .7);
+  const S0 = { x: D.x + Math.cos(a) * R(60, 80), y: D.y + Math.sin(a) * R(60, 80) };
+  const exit = { x: D.x + Math.cos(a2) * R(70, 90), y: D.y + Math.sin(a2) * R(70, 90) };
+  const b = {
+    id: G.idc++, k: 'grifon', cls: 'bomber', x: S0.x, y: S0.y, sx: S0.x, sy: S0.y,
+    path: [D, exit], tgt: null, gid: q.gid, hx: -1, hy: 0, seen: -1e9, first: null, eng: 0, dead: false, lost: false,
+    alt: 'high', idDecoy: false, idLv: 2, obs: 0, t0: G.t, vis: false, armTgt: null, loiterT: 0, retgt: 0, degraded: false, hunt: null,
+    drop: { x: D.x, y: D.y }, dz: { x: D.x + R(-4, 4), y: D.y + R(-4, 4), r: 9 }, bombs, nextDrop: 0
+  };
+  const d0 = dist(S0, D) || 1;
+  b.hx = (D.x - S0.x) / d0; b.hy = (D.y - S0.y) / d0;
+  G.threats.push(b);
+  S.launched.grifon++;
+  if (g) g.carrier = 'air';
+  if (MODE.humans.includes('atk')) asSide('atk', () => hq(`«${TT.grifon.n}» взлетел с ${bombs.length}× «${TT[q.k].n}», сброс над кв. ${sq(D)} примерно через ${fmtDur(d0 / TT.grifon.sp)}.`, 'hq'));
+}
+
+function bomberStep(th, dt) {
+  const T = TT[th.k];
+  const D = th.drop;
+  if (th.bombs.length && dist(th, D) < 4.5) {
+    if (G.t >= th.nextDrop) {
+      const q = th.bombs.shift();
+      th.nextDrop = G.t + R(BOMB_GAP[0], BOMB_GAP[1]);
+      const bomb = spawnThreat({ ...q, drop: 1, x: th.x + R(-.3, .3), y: th.y + R(-.3, .3) });
+      fx({ k: 'drop', x: th.x, y: th.y, d: 900, a: Math.atan2(th.hy, th.hx) });
+      if (bomb && bomb.dud && MODE.humans.includes('atk')) asSide('atk', () => sayDud(bomb));
+    }
+    th.orb = (th.orb == null ? Math.atan2(th.y - D.y, th.x - D.x) : th.orb) + dt * T.sp / 3.2;
+    const nx = D.x + Math.cos(th.orb) * 3.2, ny = D.y + Math.sin(th.orb) * 3.2;
+    const L = Math.hypot(nx - th.x, ny - th.y) || 1;
+    const st = Math.min(L, T.sp * dt);
+    th.hx = (nx - th.x) / L; th.hy = (ny - th.y) / L;
+    th.x += th.hx * st; th.y += th.hy * st;
+    if (!th.bombs.length) { th.path = [th.path[th.path.length - 1]]; th.home = 1 }
+    return;
   }
-  const lost = !!u && chance(u.k === 'bastion' ? .5 : .3);
-  if (g) g.carrier = lost ? 'lost' : 'ok';
-  if (!lost) return false;
-  u.am--; u.kills++; S.jets = (S.jets || 0) + 1;
-  fx({ k: 'launch', x: u.x, y: u.y, d: 520, a: Math.atan2(q.y - u.y, q.x - u.x) });
-  fx({ k: 'air', x: q.x, y: q.y, d: 900 });
+  flyTurning(th, T.sp * dt, TURN_R.bomber);
+  if (!th.path.length) th.dead = true;
+}
+
+function sayDud(bomb) {
+  if (G.t - (G.dudT || -1e9) < 60) return;
+  G.dudT = G.t;
+  hq(`«${TT[bomb.k].n}»: отказ планирующего модуля, бомба уходит с недолётом.`, 'w');
+}
+
+function bomberDown(th, u) {
+  const g = E.groups.find(x => x.id === th.gid);
+  const left = th.bombs.length;
+  th.bombs = [];
+  if (g) { g.lost += left; if (left) g.carrier = 'lost' }
+  S.jets = (S.jets || 0) + 1;
   if (MODE.humans.includes('def')) asSide('def', () => {
-    say(u, pick(['Есть! Сбили бомбардировщик над передним краем, бомбы не сброшены!', 'Цель — фронтовой бомбардировщик, поражена! Падает за линией фронта.', 'Самолёт-носитель КАБ сбит!']), 'g');
+    say(u, left ? `Есть! Сбит бомбардировщик «${TT.grifon.n}», ${left} ${left > 4 ? 'бомб' : 'бомбы'} не сброшены!` : `Цель — бомбардировщик «${TT.grifon.n}», поражён! Падает за линией фронта.`, 'g');
     moraleAdd(3);
   });
-  if (g) {
-    const left = E.queue.filter(x => x.gid === g.id).length;
-    E.queue = E.queue.filter(x => x.gid !== g.id);
-    g.n = g.launched; g.lost += left + 1;
-    if (MODE.humans.includes('atk')) asSide('atk', () => hq(`✖ Носитель КАБ сбит над передним краем (${UT[u.k].n} у линии фронта). Бомбы пакета потеряны: ${left + 1}.`, 'crit'));
-  }
-  return true;
+  if (MODE.humans.includes('atk')) asSide('atk', () => hq(`✖ «${TT.grifon.n}» сбит над передним краем${left ? `, несброшенных бомб: ${left}` : ''}.`, 'crit'));
 }
 
 /** антирадарный БпЛА ищет работающий излучатель */
@@ -143,6 +186,7 @@ function threatsStep(dt) {
   for (const th of G.threats) {
     if (th.dead) continue;
     const T = TT[th.k];
+    if (th.cls === 'bomber') { bomberStep(th, dt); continue }
     if (T.brood && motherStep(th, dt)) continue;
 
     if (T.arm && !th.lost && (G.t - (th.armT || 0)) > 20) { th.armT = G.t; armSeek(th) }
@@ -195,14 +239,14 @@ function impact(th) {
   const T = TT[th.k], g = E.groups.find(g => g.id === th.gid);
 
   /* разведчик, постановщик помех и опустевший носитель уходят домой — без взрыва */
-  if (th.cls === 'recon' || th.cls === 'ewuav' || th.cls === 'mother') return;
+  if (th.cls === 'recon' || th.cls === 'ewuav' || th.cls === 'mother' || th.cls === 'bomber') return;
 
   if (th.lost) {
-    const c = inCity(th);
+    const c = settleAt(th);
     if (c && T.wh && chance(.6)) {
-      const n = Math.round(RI(0, 3) * alarmMul());
-      civLoss(n);
-      hq(`Потерявший навигацию ${thLabel(th)} упал в черте города ${c.gen}.${n ? ' Пострадавшие: ' + n + '.' : ' Без пострадавших.'}`, 'w');
+      const v = civHit(c, T.wh * .8);
+      civLoss(v);
+      hq(`Потерявший навигацию ${thLabel(th)} упал ${c.city ? 'в черте города ' + c.gen : 'на окраине ' + c.gen}.${civText(v, ' Без пострадавших.')}`, 'w');
       fx({ k: 'boom', x: th.x, y: th.y, d: 900, w: T.wh });
     } else if (T.wh) fx({ k: 'boom', x: th.x, y: th.y, d: 700, small: 1, w: T.wh });
     return;
@@ -213,7 +257,8 @@ function impact(th) {
     * (th.hiAlt ? .6 : 1)  /* высокий профиль: точнее выходит на цель */
     * (th.degraded ? 3.5 : 1);   /* РЭБ сбила спутниковую поправку: ракета идёт по инерциальной системе, промах больше */
   const p = { x: th.x + R(-1, 1) * cep * 3, y: th.y + R(-1, 1) * cep * 3 };
-  fx({ k: 'boom', x: p.x, y: p.y, d: 1200, w: T.wh, city: !!inCity(p) });
+  const town = settleAt(p);
+  fx({ k: 'boom', x: p.x, y: p.y, d: 1200, w: T.wh, city: !!town });
   S.hits[th.k]++;
   if (g) g.hit++;
 
@@ -235,6 +280,11 @@ function impact(th) {
   }
   /* удар по позиции ПВО (в том числе по пустой) */
   const aimed = (th.tgt && th.tgt.aim) || th.cls === 'arm';
+  if (town && (aimed || !G.objs.some(ob => dist(ob, p) < 1.3))) {
+    const v = civHit(town, T.wh * (T.hunt ? .25 : 1));
+    civLoss(v);
+    if (v.k + v.w || town.city) hq(`${T.n}: прилёт ${town.village ? 'по ' + town.n : 'в жилой застройке (' + town.n + ')'}${aimed && G.units.some(u => dist(u, p) < 1.5) ? ' — били по позиции ПВО среди домов' : ''}.${civText(v, ' Без пострадавших.')}`, 'w');
+  }
   if (aimed) {
     const hitU = G.units.some(u => dist(u, p) < .9);
     if (!hitU) {
@@ -264,19 +314,14 @@ function impact(th) {
     if (ignite(o, th.cls, dmg)) hq(`«${esc(o.n)}»: после прилёта начался пожар.`, 'w');
     if (o.ff && crewHit(o, o.ff, o.n)) o.ff = null;
     if (o.rw && crewHit(o, o.rw, o.n)) o.rw = null;
-    const c = inCity(o);
-    if (c && chance(.3)) {
-      const n = Math.round(RI(1, 7) * alarmMul());
-      civLoss(n);
-      if (n) hq(`${c.n}: пострадавшие в прилегающих кварталах — ${n}.`, 'w');
+    const c = settleAt(o) || (dist(o, o.city || o) < 12 && o.city ? settleAt(o.city) : null);
+    if (c && chance(.45)) {
+      const v = civHit(c, T.wh * .35);
+      civLoss(v);
+      if (v.k + v.w) hq(`${c.n}: пострадавшие в прилегающих кварталах.${civText(v)}`, 'w');
     }
-  } else {
-    const c = inCity(p);
-    if (c) {
-      const n = Math.round(RI(2, 10) * alarmMul());
-      civLoss(n);
-      hq(`${T.n}: попадание в жилой квартал (${c.n}). Пострадавшие: ${n}.`, 'w');
-    }
+    const staff = Math.round(dmg * R(.04, .12) * (G.alarm ? .5 : 1));
+    if (staff) { const v = { k: Math.round(staff * R(.1, .3)), w: 0 }; v.w = staff - v.k; civLoss(v); hq(`«${esc(o.n)}»: пострадал персонал смены.${civText(v)}`, 'w') }
   }
 }
 
@@ -286,7 +331,7 @@ function unitDestroyed(u, th, how) {
   if (!UT[u.k].fake) (G.fallen = G.fallen || []).push({ cs: u.crew.cs, n: UT[u.k].n, night: G.night, kills: u.kills, how: how || (th ? TT[th.k].n : '') });
   if (u.fix) G.crews.rep++;
   S.lost.push(u.k);
-  G.units.splice(G.units.indexOf(u), 1);
+  G.units.splice(G.units.indexOf(u), 1); UIDX_N = -1;
   if (UT[u.k].fake) hq(`«${esc(u.crew.cs)}»: макет ЗРК ${th ? `уничтожен. Противник потратил «${TT[th.k].n}» на муляж.` : 'сгорел.'}`, 'g');
   else hq(`✖ Потерян расчёт «${esc(u.crew.cs)}» (${UT[u.k].n})${how ? ': ' + how : ''}.`, 'crit');
   const k = E.know[u.id];
@@ -307,18 +352,22 @@ function unitDestroyed(u, th, how) {
    свой остаток). FPV из «Улья» держат связь через носитель: сбили носитель —
    рой без управления. Возвращает true, если шаг уже сделан. */
 const FPV_EYE = 5;
+const MOTHER_ORBIT = 13, MOTHER_RELAY = 18, MOTHER_EYE = 5, MOTHER_TIME = 2700;
 
 function fpvStep(th, dt) {
   const T = TT[th.k];
   if (th.lost) return false;
   /* связь через носитель */
-  if (th.mom != null && !G.threats.some(m => m.id === th.mom && !m.dead && !m.lost)) {
+  const mom0 = th.mom != null ? thrById(th.mom) : null;
+  if (th.mom != null && !(mom0 && !mom0.dead && !mom0.lost)) {
     th.lost = true;
     th.path = [{ x: th.x + R(-.8, .8), y: th.y + R(-.8, .8) }];
     return false;
   }
   /* батарея и погода */
-  const flown = (th.flown = (th.flown || 0) + T.sp * windMul(th) * dt);
+  const mom = mom0;
+  const relay = mom && dist(mom, th) < MOTHER_RELAY ? (th.hunt ? .55 : .3) : 1;
+  const flown = (th.flown = (th.flown || 0) + T.sp * windMul(th) * dt * relay);
   if (flown > T.range || !G.weather.fpv) {
     th.lost = true;
     th.path = [{ x: th.x + R(-.5, .5), y: th.y + R(-.5, .5) }];
@@ -332,6 +381,7 @@ function fpvStep(th, dt) {
       if (u.hp <= 0 || UT[u.k].air || (u.st === 'air')) continue;
       const d = dist(u, th);
       if (d > eye) continue;
+      if (urbanOf(u) && d > eye * .4) continue;
       fpvSpot(th, u);
       /* дорогая техника важнее ближней: «Щит» в 4 км лучше поста в 1 км */
       const sc = Math.sqrt(UT[u.k].cost + 1) / (1 + d / 2) * (u.id === th.hunt ? 1.3 : 1);
@@ -346,10 +396,18 @@ function fpvStep(th, dt) {
       th.path = [{ x: best.x, y: best.y }];
     }
   }
+  if (!th.hunt && mom && mom.spot && G.t - mom.spot.t < 60) {
+    const v = unitById(mom.spot.uid);
+    if (v && v.hp > 0 && dist(v, th) < 14) {
+      th.hunt = v.id;
+      th.tgt = { aim: { x: v.x, y: v.y, uid: v.id } };
+      th.path = [{ x: v.x, y: v.y }];
+    }
+  }
   /* дошёл до точки без цели — кружит и ищет (по объекту — бьёт в объект) */
   if (!th.hunt && !(th.tgt && th.tgt.obj) && th.path.length === 1 && dist(th, th.path[0]) < 1) {
-    const a = R(0, 6.28);
-    th.path = [{ x: th.x + Math.cos(a) * 3, y: th.y + Math.sin(a) * 3 }];
+    const a = R(0, 6.28), c = mom && dist(mom, th) > MOTHER_RELAY * .7 ? { x: (th.x + mom.x) / 2, y: (th.y + mom.y) / 2 } : th;
+    th.path = [{ x: c.x + Math.cos(a) * 3, y: c.y + Math.sin(a) * 3 }];
   }
   return false;
 }
@@ -357,12 +415,13 @@ function fpvStep(th, dt) {
 /** камера FPV: оператор видит технику вблизи и передаёт координаты */
 function fpvSpot(th, u) {
   const k = eKnow(u);
+  const urb = urbanOf(u);
   if (k.conf >= .85 && G.t - k.t < 120) return;
   /* макет вблизи на видео выдаёт себя — но не всегда */
   if (u.k === 'decoy') k.type = chance(.85) ? 'decoy' : 'shield';
   else k.type = u.k;
-  k.conf = Math.max(k.conf, .85); k.src = 'FPV';
-  setKnowPos(k, u, .25);
+  k.conf = Math.max(k.conf, urb ? .6 : .85); k.src = 'FPV';
+  setKnowPos(k, u, urb ? .9 : .25);
   if (['bastion', 'shield', 'krom', 'spaag', 'horizon', 'ew'].includes(k.type) && !k.fpvRep) {
     k.fpvRep = 1;
     const nc = nearCity(u);
@@ -401,12 +460,28 @@ function motherStep(th, dt) {
   }
   /* ретранслятор: кружит у точки сброса, пока рой в воздухе */
   const alive = G.threats.some(c => c.mom === th.id && !c.dead && !c.lost);
-  if (alive && G.t - th.dropped < 1800) {
-    th.orb = (th.orb == null ? R(0, 6.28) : th.orb) + dt * T.sp * windMul(th) / 3;
-    const nx = th.orbC.x + Math.cos(th.orb) * 3, ny = th.orbC.y + Math.sin(th.orb) * 3;
-    th.hx = nx - th.x; th.hy = ny - th.y;
-    const L = Math.hypot(th.hx, th.hy) || 1; th.hx /= L; th.hy /= L;
-    th.x = nx; th.y = ny;
+  if (alive && G.t - th.dropped < MOTHER_TIME) {
+    const aim = th.tgt ? aimOf(th.tgt) || th.orbC : th.orbC;
+    const Rm = MOTHER_ORBIT;
+    if (th.orb == null) th.orb = Math.atan2(th.y - aim.y, th.x - aim.x);
+    th.orb += dt * T.sp * windMul(th) / Rm;
+    const nx = aim.x + Math.cos(th.orb) * Rm, ny = aim.y + Math.sin(th.orb) * Rm;
+    const L = Math.hypot(nx - th.x, ny - th.y) || 1, st = Math.min(L, T.sp * windMul(th) * dt * 1.2);
+    th.hx = (nx - th.x) / L; th.hy = (ny - th.y) / L;
+    th.x += th.hx * st; th.y += th.hy * st;
+    if (G.t - (th.lookT || -1e9) > 6) {
+      th.lookT = G.t;
+      const eye = MOTHER_EYE * G.weather.eo;
+      let best = null, bs = 0;
+      for (const u of G.units) {
+        if (u.hp <= 0 || (UT[u.k].air && u.st === 'air')) continue;
+        const d = dist(u, th);
+        if (d > eye || (urbanOf(u) && d > eye * .4)) continue;
+        const sc = Math.sqrt(UT[u.k].cost + 1) / (1 + d / 3);
+        if (sc > bs) { bs = sc; best = u }
+      }
+      if (best) th.spot = { uid: best.id, t: G.t };
+    }
     return true;
   }
   if (!th.home) { th.home = 1; th.path = [{ x: th.sx, y: th.sy }] }

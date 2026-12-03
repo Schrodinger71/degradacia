@@ -15,7 +15,7 @@ const AttackFlow = (() => {
     const ew = sum(Object.values(S.ew));
     const hits = sum(Object.values(S.hits));
     const broke = launched ? Math.max(0, launched - killed) / launched : 0;
-    const score = Math.max(0, Math.round(S.objDmg * 8 + S.lost.length * 40 + hits * 4 - S.civ * 14));
+    const score = Math.max(0, Math.round(S.objDmg * 8 + S.lost.length * 40 + hits * 4 - (S.civK || 0) * 10 - (S.civW || 0) * 1.5));
     const en = Math.round(energy());
     const grade = en < 22 ? 'Энергосистема погашена'
       : S.objDmg > 70 ? 'Тяжёлый ущерб'
@@ -40,16 +40,16 @@ const AttackFlow = (() => {
   function finalScreen() {
     G.phase = 'final';
     const tot = sum(camp().nights.map(n => n.score));
-    const en = energy();
-    const g = en < 18
-      ? 'Энергосистема края погашена. Ударная кампания достигла главного.'
-      : en < 45
-        ? 'Край серьёзно повреждён, но сеть ещё жива. До полного результата не хватило.'
-        : 'ПВО удержала край. Большая часть объектов работает.';
+    const en = energy(), r = regionState();
+    const g = r.v < 36
+      ? 'Край обескровлен: энергетика, объекты и оборона подорваны сразу. Ударная кампания достигла главного.'
+      : r.v < 55
+        ? 'Край серьёзно повреждён, но держится. До полного результата не хватило.'
+        : 'ПВО удержала край. Большая часть объектов работает, люди не сломлены.';
     showModal(`<h1>Итоги налётов</h1><p class="big">${g}</p>
     <table><tr><th>Ночь</th><th>Очки</th><th>Прорыв</th><th>Сопутств.</th><th>Их энергия</th></tr>
     ${camp().nights.map(n => `<tr><td>${n.n}</td><td>${n.score}</td><td>${pc(n.rate)}</td><td>${n.civ}</td><td>${n.en}%</td></tr>`).join('')}</table>
-    <p>Сумма: <b class="ac">${tot}</b> · сопутствующих за кампанию: <b>${G.civTotal}</b> · их энергия: <b>${Math.round(en)}%</b> · целость объектов: <b>${Math.round(integrity())}%</b></p>
+    <p>Сумма: <b class="ac">${tot}</b> · сопутствующих за кампанию: <b>${G.civTotal}</b> · их энергия: <b>${Math.round(en)}%</b> · целость объектов: <b>${Math.round(integrity())}%</b> · состояние края по оценке разведки: <b>${Math.round(r.v)}%</b></p>
     <div class="acts"><button class="btn pri" data-a="restart">Новая кампания</button></div>`);
   }
 

@@ -1,6 +1,6 @@
 'use strict';
 /** версия игры — та же, что в package.json (проверяет test/headless.js) */
-const GAME_VERSION = '2.5.0';
+const GAME_VERSION = '2.6.0';
 /* ============================================================
    КОНФИГУРАЦИЯ (общая для сервера и клиента)
    Общие константы кампании. Всё, что хочется «подкрутить»
@@ -23,3 +23,5 @@ const OBJ_TOUGH = 1.5;
 const FIGHT_COST = .5;
 /** сколько зон в маршруте патруля вертолёта */
 const PATROL_MAX = 4;
+
+const ICPT_POOL0 = 48, ICPT_POOL_DAY = 36, ICPT_LOT = 12, ICPT_LOT_COST = 3;

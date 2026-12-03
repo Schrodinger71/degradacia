@@ -77,23 +77,35 @@ class Room {
     client.room = this; client.role = role;
     if (!client.chatId)
       client.chatId = randomUUID().slice(0, 8);
+    client.joinedAt = Date.now();
     this.clients.add(client);
     const spec = role === 'spec';
     client.send({ t: 'joined', ver: VERSION, room: this.id, mode: this.mode, role, humans: this.humans, seats: this.seats(), logs: spec ? this.specLogs() : this.logs[role], modal: spec ? null : this.modal[role] });
     client.sendRaw(this.snapMsg(role, this.engine.view(role)));
-    client.send({ t: 'chatHistory', all: this.chat.all, side: spec ? [] : this.chat[role] });
-    this.broadcastSeats(client, `${SIDE_NAME[role]}: игрок подключился`);
+    client.send({ t: 'chatHistory', all: this.chat.all, side: spec ? [] : this.chat[role], me: client.chatId });
+    this.broadcastSeats(client, `${SIDE_NAME[role]}: ${this.nickOf(client)} подключается`);
   }
 
   leave(client) {
     if (!this.clients.delete(client)) return;
     if (!this.clients.size) this.emptySince = Date.now();
-    this.broadcastSeats(null, `${SIDE_NAME[client.role]}: игрок отключился`);
+    this.broadcastSeats(null, `${SIDE_NAME[client.role]}: ${this.nickOf(client)} отключается`);
+  }
+
+  nickOf(c) { return c.nick || 'Игрок ' + String(c.chatId || '').slice(0, 4).toUpperCase() }
+
+  players() {
+    return [...this.clients].map(c => ({ id: c.chatId, nick: this.nickOf(c), role: c.role, at: c.joinedAt || 0 }))
+      .sort((a, b) => a.at - b.at);
+  }
+
+  renamed(client) {
+    this.broadcastSeats(null, null);
   }
 
   broadcastSeats(except, note) {
-    const seats = this.seats();
-    for (const c of this.clients) c.send({ t: 'seats', seats, note: c === except || this.humans.length < 2 ? null : note });
+    const seats = this.seats(), players = this.players();
+    for (const c of this.clients) c.send({ t: 'seats', seats, players, me: c.chatId, note: c === except || this.clients.size < 2 ? null : note });
   }
 
   command(client, id, name, args) {
@@ -152,7 +164,7 @@ class Room {
     client.chatTokens = tokens - 1;
     const message = {
       id: ++this.chatSeq, at: now, channel, text,
-      sender: client.chatId, role: client.role,
+      sender: client.chatId, role: client.role, nick: this.nickOf(client),
     };
     const history = this.chat[channel === 'all' ? 'all' : client.role];
     history.push(message);

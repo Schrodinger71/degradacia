@@ -1,7 +1,7 @@
 :root{
   --bg:#04070a; --pn:rgba(10,16,22,.97); --pn2:#0f1820; --bd:#1d2b36; --bd2:#2b3f4e;
   --tx:#d7dfe5; --mu:#7f909c; --ac:#f2b33d; --rd:#ff5b47; --gn:#6fd18d; --bl:#6cc3ff; --vi:#e27bff;
-  --pw:clamp(238px,20.5vw,330px); --th:44px;
+  --pw:clamp(238px,20.5vw,330px); --th:44px; --thx:44px;
   font-size:clamp(11px,calc(.36vw + 6.7px),14px);
 }
 *{box-sizing:border-box}

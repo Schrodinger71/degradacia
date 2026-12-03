@@ -12,9 +12,8 @@ const DefenseInput = (() => {
     let best = null, bd = 1e9;
     for (const u of G.units) {
       const q = w2s(u), d = Math.hypot(q.x - sp.x, q.y - sp.y);
-      /* попадание в плашку (см. drawUnits) */
-      const W = clamp(G.view.s * 6, 34, 112);
-      if (Math.abs(q.x - sp.x) < W / 2 && Math.abs(q.y - sp.y) < W * .31 && d < bd) { bd = d; best = { type: 'u', id: u.id } }
+      const W = unitPx(G.view.s) || 16;
+      if (Math.abs(q.x - sp.x) < W / 2 && Math.abs(q.y - sp.y) < Math.max(W * .31, 8) && d < bd) { bd = d; best = { type: 'u', id: u.id } }
     }
     if (best) return best;
     for (const th of G.threats) {
@@ -25,7 +24,7 @@ const DefenseInput = (() => {
     if (best) return best;
     for (const o of G.objs) {
       const q = w2s(o), d = Math.hypot(q.x - sp.x, q.y - sp.y);
-      const r = clamp(G.view.s * 5, 40, 120) * .6;
+      const r = (objPx(G.view.s) || 18) * .6;
       if (d < r && d < bd) { bd = d; best = { type: 'o', id: o.id } }
     }
     return best;
@@ -60,6 +59,11 @@ const DefenseInput = (() => {
         m.pts = (m.pts || []).concat([{ x: p.x, y: p.y }]);
         if (m.pts.length >= PATROL_MAX) { sendPatrol(); return }
         hint(`Зона ${m.pts.length} из ${PATROL_MAX}. Кликайте следующую или ПКМ / Enter — готово${m.pts.length === 1 ? ' (одна зона — обычный сектор)' : ''}.`);
+        uiDirty(); return;
+      }
+      if (m.t === 'jetcap') {
+        G.mode = null; hint('');
+        cmd('jetcap', { x: p.x, y: p.y }).then(() => { lastRC = ''; uiDirty() });
         uiDirty(); return;
       }
       if (m.t === 'move') {
@@ -121,6 +125,9 @@ const DefenseInput = (() => {
       case 'radar': { const u = selU(); if (u) cmd('order', { id: u.id, o: { t: 'radar', v } }).then(sent); break }
       case 'assign': cmd('order', { id: +id, o: { t: 'assign', th: +el.dataset.th } }).then(sent); break;
       case 'alarm': cmd('alarm'); break;
+      case 'buyIcpt': cmd('buyIcpt').then(sent); break;
+      case 'scramble': cmd('scramble', { th: +el.dataset.th }).then(sent); break;
+      case 'mJetcap': G.mode = { t: 'jetcap' }; hint('Укажите район дежурства истребителей на карте. ПКМ — отмена.'); uiDirty(); break;
       case 'spoil': G.spoil = !G.spoil; if (!G.spoil && G.tabL === 'mind') G.tabL = 'radio'; tabsDirty = true; uiDirty(); break;
     }
   }
@@ -133,7 +140,25 @@ const DefenseInput = (() => {
     return t;
   }
 
+  function modeTip(sp) {
+    const m = G.mode;
+    if (!m || (m.t !== 'place' && m.t !== 'move')) return '';
+    const k = m.t === 'place' ? m.k : (unitById(m.id) || {}).k;
+    if (!k) return '';
+    const p = s2w(sp), sd = side(p.x, p.y);
+    if (sd !== 1) return `<span class="bad">${sd === 0 ? 'Вода' : 'Территория противника'}</span>`;
+    const st = settleAt(p);
+    let t = st ? `<b>${esc(st.n)}</b>${st.village ? '' : ' · застройка: разведке трудно найти, но удар заденет жильё'}<br>` : '';
+    if (HEAVY_UNITS.includes(k)) {
+      const rd = roadDist(p);
+      t += rd.d <= ROAD_REACH || (st && !st.village) ? '<span class="good">Подъезд есть</span>' : `<span class="bad">До дороги ${num(rd.d)} км — техника встанет у трассы</span>`;
+    } else t += '<span class="mu">Лёгкий расчёт: встанет где угодно</span>';
+    if (m.t === 'move' && G.phase === 'night') { const u = unitById(m.id); if (u && !UT[u.k].air) t += `<br><span class="mu">По прямой ${num(dist(u, p), 0)} км, марш по дорогам</span>` }
+    return t;
+  }
+
   return {
+    modeTip,
     pickAt,
     mapClick,
     tooltip,

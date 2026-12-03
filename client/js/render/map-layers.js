@@ -23,10 +23,11 @@ function drawBase(s) {
     if (TER) {
       cx.save();
       cx.translate(CW / 2, CH / 2); cx.scale(s, s); cx.translate(-G.view.x, -G.view.y);
-      cx.imageSmoothingEnabled = s < 6;
+      cx.imageSmoothingEnabled = true;
       cx.drawImage(TER, 0, 0, WW, WH);
       cx.restore();
     }
+    drawMapVec(s);
     drawNightShade();
     cx = main;
   }
@@ -60,6 +61,7 @@ function draw(dtms) {
   drawSmoke(s);
   drawTrails(s);
   drawMissiles(s);
+  drawJets(s);
   MODE.render.threats(s);
   drawFx(s);
   drawSqFlash();
@@ -95,23 +97,34 @@ function drawGrid(s) {
 /* названия городов и подписи */
 function drawNames(s) {
   cx.textAlign = 'left';
+  const label = (txt, x, y, font, col) => {
+    cx.font = font;
+    cx.lineWidth = 3; cx.strokeStyle = 'rgba(4,7,10,.85)'; cx.strokeText(txt, x, y);
+    cx.fillStyle = col; cx.fillText(txt, x, y);
+  };
+  cx.lineJoin = 'round';
   for (const c of WD.cities) {
     const q = w2s(c);
-    if (!onScreen(q, 20)) continue;
-    if (c.pop < 2 && s < 3.4) continue;
-    const big = c.pop >= 2;
-    cx.fillStyle = c.enemy ? 'rgba(255,150,130,.8)' : big ? 'rgba(226,235,240,.92)' : 'rgba(180,196,206,.7)';
-    cx.font = `${big ? '600 ' : ''}${big ? 12 : 10.5}px system-ui, sans-serif`;
-    cx.fillText(c.n, q.x + 6, q.y + 4);
-    cx.fillStyle = c.enemy ? 'rgba(255,120,100,.85)' : 'rgba(200,215,225,.8)';
-    cx.beginPath(); cx.arc(q.x, q.y, big ? 3 : 2, 0, 7); cx.fill();
+    if (!onScreen(q, 40)) continue;
+    if (c.pop < 2 && s < 2.2) continue;
+    const big = c.pop >= 2, fs = big ? clamp(10 + s * .9, 12, 18) : clamp(9 + s * .7, 10.5, 15);
+    const off = cityR(c) * s * .75 + 4;
+    label(c.n, q.x + Math.min(off, 60), q.y + 4, `${big ? '700 ' : '600 '}${fs}px system-ui, sans-serif`, c.enemy ? 'rgba(255,160,140,.9)' : big ? 'rgba(236,242,246,.96)' : 'rgba(205,218,228,.9)');
   }
-  if (s > 7) {
-    cx.fillStyle = 'rgba(140,200,225,.6)';
-    cx.font = 'italic 10px system-ui, sans-serif';
+  if (s > 3) {
+    for (const t of WD.towns) {
+      const q = w2s(t);
+      if (!onScreen(q, 40)) continue;
+      label(t.n, q.x + cityR(t) * s * .7 + 3, q.y + 3, `${clamp(8.5 + s * .45, 10, 13)}px system-ui, sans-serif`, 'rgba(190,200,206,.82)');
+    }
+  }
+  if (s > 5) {
+    cx.font = `italic ${clamp(8 + s * .3, 10, 13)}px system-ui, sans-serif`;
     for (const r of WD.rivers) {
-      const p = r.pts[Math.floor(r.pts.length * .45)], q = w2s(p);
-      if (onScreen(q, 0)) cx.fillText(r.n, q.x + 4, q.y - 3);
+      for (const f of [.25, .55, .85]) {
+        const p = r.pts[Math.floor(r.pts.length * f)], q = w2s(p);
+        if (onScreen(q, 0)) { cx.lineWidth = 3; cx.strokeStyle = 'rgba(4,7,10,.7)'; cx.strokeText(r.n, q.x + 5, q.y - 4); cx.fillStyle = 'rgba(150,205,230,.8)'; cx.fillText(r.n, q.x + 5, q.y - 4) }
+      }
     }
   }
 }
@@ -119,35 +132,99 @@ function drawNames(s) {
 /* защищаемые объекты */
 function drawObjects(s) {
   const selO = G.sel && G.sel.type === 'o' ? G.sel.id : null;
-  const L = clamp(s * 5, 40, 120);
+  const L = objPx(s);
   for (const o of G.objs) {
     const q = w2s(o);
-    if (!onScreen(q, L)) continue;
+    if (!onScreen(q, L || 30)) continue;
     const c = hpCol(o.hp);
-    /* плашка с профилем объекта; разрушенный — серый */
-    const W = L * 1.25, H = L * .8;
-    drawPlate(cx, q.x, q.y, W, H, 'rgba(150,170,185,.45)', selO === o.id);
-    drawIcon(cx, o.type, q.x, q.y, W * .88, o.hp <= 0 ? 'dead' : 'obj', false, o.hp <= 0 ? .75 : null);
-    /* важность и состояние */
-    const bw = Math.max(26, L * .9);
-    cx.fillStyle = 'rgba(6,10,14,.75)';
-    cx.fillRect(q.x - bw / 2, q.y + H / 2 + 3, bw, 4);
-    cx.fillStyle = c;
-    cx.fillRect(q.x - bw / 2, q.y + H / 2 + 3, bw * o.hp / 100, 4);
-    if (s > 2.6) {
-      cx.font = '600 11px system-ui, sans-serif';
-      cx.textAlign = 'center';
-      cx.fillStyle = 'rgba(0,0,0,.75)';
-      cx.fillText(o.n, q.x + 1, q.y - H / 2 - 5 + 1);
-      cx.fillStyle = o.hp <= 0 ? '#ff8f80' : '#e6eef2';
-      cx.fillText(o.n, q.x, q.y - H / 2 - 5);
+    if (!L) {
+      const r = 8;
+      cx.save(); cx.translate(q.x, q.y);
+      if (selO === o.id) { cx.strokeStyle = '#f2b33d'; cx.lineWidth = 2; cx.beginPath(); cx.arc(0, 0, r + 5, 0, 7); cx.stroke() }
+      cx.fillStyle = 'rgba(10,14,18,.92)'; cx.strokeStyle = c; cx.lineWidth = 2;
+      rr(cx, -r, -r, r * 2, r * 2, 3); cx.fill(); cx.stroke();
+      cx.restore();
+      drawIcon(cx, o.type, q.x, q.y + 1, r * 2.2, o.hp <= 0 ? 'dead' : 'obj', false, o.hp <= 0 ? .75 : null);
+    } else {
+      const W = L * 1.25, H = L * .8;
+      drawPlate(cx, q.x, q.y, W, H, 'rgba(150,170,185,.45)', selO === o.id);
+      drawIcon(cx, o.type, q.x, q.y, W * .88, o.hp <= 0 ? 'dead' : 'obj', false, o.hp <= 0 ? .75 : null);
+      const bw = Math.max(26, L * .9);
+      cx.fillStyle = 'rgba(6,10,14,.75)';
+      cx.fillRect(q.x - bw / 2, q.y + H / 2 + 3, bw, 4);
+      cx.fillStyle = c;
+      cx.fillRect(q.x - bw / 2, q.y + H / 2 + 3, bw * o.hp / 100, 4);
+      if (s > 2.6) {
+        cx.font = '600 11px system-ui, sans-serif';
+        cx.textAlign = 'center';
+        cx.fillStyle = 'rgba(0,0,0,.75)';
+        cx.fillText(o.n, q.x + 1, q.y - H / 2 - 5 + 1);
+        cx.fillStyle = o.hp <= 0 ? '#ff8f80' : '#e6eef2';
+        cx.fillText(o.n, q.x, q.y - H / 2 - 5);
+      }
     }
     const hitAge = G.t - o.hitT;
     if (hitAge >= 0 && hitAge < 120 && G.phase === 'night') {
       const k = 1 - hitAge / 120;
       cx.strokeStyle = `rgba(255,90,60,${k * .8})`;
       cx.lineWidth = 2;
-      cx.beginPath(); cx.arc(q.x, q.y, L * .62 + (1 - k) * 26, 0, 7); cx.stroke();
+      cx.beginPath(); cx.arc(q.x, q.y, (L || 16) * .62 + (1 - k) * 26, 0, 7); cx.stroke();
+    }
+  }
+}
+
+function drawDropZones(s, mine) {
+  for (const th of G.threats) {
+    if (th.dead || !th.dz) continue;
+    if (!mine && G.t - th.seen > 30) continue;
+    const q = w2s(th.dz), r = Math.max(10, th.dz.r * s), pl = .55 + .45 * Math.sin(GANIM * 4);
+    cx.save();
+    cx.setLineDash([6, 5]); cx.lineDashOffset = -GANIM * 10;
+    cx.strokeStyle = `rgba(255,98,98,${.45 + .4 * pl})`; cx.lineWidth = 1.6;
+    cx.beginPath(); cx.arc(q.x, q.y, r, 0, 7); cx.stroke();
+    cx.fillStyle = 'rgba(255,98,98,.07)'; cx.fill();
+    cx.setLineDash([]);
+    const b = w2s(th);
+    cx.strokeStyle = 'rgba(255,98,98,.4)'; cx.lineWidth = 1;
+    cx.beginPath(); cx.moveTo(b.x, b.y); cx.lineTo(q.x, q.y); cx.stroke();
+    const txt = `${mine ? 'точка сброса' : 'вероятный район сброса КАБ'}${th.nb ? ' · бомб ' + th.nb : ''}`;
+    cx.font = '600 10px system-ui, sans-serif'; cx.textAlign = 'center';
+    const w = cx.measureText(txt).width + 10;
+    cx.fillStyle = 'rgba(30,8,8,.8)'; cx.fillRect(q.x - w / 2, q.y - r - 18, w, 14);
+    cx.fillStyle = '#ffb0a8'; cx.fillText(txt, q.x, q.y - r - 7);
+    cx.restore();
+  }
+}
+
+function drawJets(s) {
+  if (!G.air || !G.air.length) return;
+  for (const j of G.air) {
+    if (j.cap && (j.st === 'cap' || j.st === 'out')) {
+      const c = w2s(j.cap);
+      cx.save();
+      cx.setLineDash([5, 6]); cx.strokeStyle = 'rgba(127,208,255,.55)'; cx.lineWidth = 1.3;
+      cx.beginPath(); cx.arc(c.x, c.y, Math.max(8, 10 * s), 0, 7); cx.stroke();
+      cx.strokeStyle = 'rgba(127,208,255,.14)'; cx.beginPath(); cx.arc(c.x, c.y, 110 * s, 0, 7); cx.stroke();
+      cx.setLineDash([]);
+      if (j.st === 'cap') {
+        const txt = `дежурство пары · до ${clock(j.until)} · ракет ${j.am}`;
+        cx.font = '600 10px system-ui, sans-serif'; cx.textAlign = 'center';
+        cx.fillStyle = 'rgba(8,16,24,.8)'; const w = cx.measureText(txt).width + 10; cx.fillRect(c.x - w / 2, c.y - Math.max(8, 10 * s) - 18, w, 14);
+        cx.fillStyle = '#a8dcff'; cx.fillText(txt, c.x, c.y - Math.max(8, 10 * s) - 7);
+      }
+      cx.restore();
+    }
+    const q = w2s(j);
+    if (!onScreen(q, 40)) continue;
+    const L = clamp(s * 2.4, 16, 46);
+    for (const k of [-1, 1]) {
+      cx.save(); cx.translate(q.x - Math.sin(j.a) * k * L * .35, q.y + Math.cos(j.a) * k * L * .35); cx.rotate(j.a);
+      drawAir(cx, 'jet', '#7fd0ff', L * .8, GANIM, { id: j.id + k });
+      cx.restore();
+    }
+    if (j.st === 'attack' && j.tgt) {
+      const th = G.threats.find(t => t.id === j.tgt);
+      if (th) { const b = w2s(th); cx.strokeStyle = 'rgba(127,208,255,.45)'; cx.setLineDash([3, 4]); cx.lineWidth = 1; cx.beginPath(); cx.moveTo(q.x, q.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]) }
     }
   }
 }
@@ -200,6 +277,13 @@ function drawFx(s) {
       cx.fillStyle = gr;
       cx.beginPath(); cx.arc(a.x, a.y, r, 0, 7); cx.fill();
     }
+    else if (f.k === 'drop') {
+      const a = w2s(f);
+      cx.strokeStyle = `rgba(255,120,110,${(1 - k) * .9})`; cx.lineWidth = 1.5;
+      cx.beginPath(); cx.arc(a.x, a.y, 4 + k * 16, 0, 7); cx.stroke();
+      cx.fillStyle = `rgba(255,200,180,${(1 - k)})`;
+      cx.beginPath(); cx.arc(a.x, a.y + k * 10, 2, 0, 7); cx.fill();
+    }
     else if (f.k === 'air') drawAirBurst(f, k, s);
     else if (f.k === 'boom') drawBoom(f, k, s);
     else if (f.k === 'fire') {
@@ -222,7 +306,7 @@ function drawOverlay(s) {
   const steps = [5, 10, 20, 25, 50, 100, 200];
   for (const q of steps) if (q * s <= target * 1.5) km = q;
   const wpx = km * s;
-  const x0 = mapLeft() + 16, y0 = CH - 20;
+  const x0 = mapLeft() + 16, y0 = CH - 20 - MAP_INSET.b;
   cx.strokeStyle = 'rgba(220,230,236,.75)'; cx.lineWidth = 2;
   cx.beginPath(); cx.moveTo(x0, y0); cx.lineTo(x0 + wpx, y0);
   cx.moveTo(x0, y0 - 4); cx.lineTo(x0, y0 + 4);
@@ -244,7 +328,7 @@ function drawOverlay(s) {
     cx.font = '600 12px system-ui, sans-serif'; cx.textAlign = 'center';
     const txt = G.mode.t === 'place' ? 'Разместить: ' + UT[G.mode.k].n
       : G.mode.t === 'move' ? 'Точка выдвижения'
-        : G.mode.t === 'patrol' ? 'Район патрулирования' : '';
+        : G.mode.t === 'patrol' ? 'Район патрулирования' : G.mode.t === 'jetcap' ? 'Район дежурства истребителей' : '';
     const w = cx.measureText(txt).width + 22;
     cx.fillStyle = 'rgba(28,24,16,.92)';
     rr(cx, CW / 2 - w / 2, 12, w, 26, 6); cx.fill();

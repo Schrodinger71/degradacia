@@ -111,6 +111,11 @@ const DEFENSE_COMMANDS = {
     return fail('неизвестный приказ');
   },
 
+  buyIcpt() { return buyInterceptors() },
+
+  scramble({ th }) { return scramble(thrById(+th)) },
+  jetcap({ x, y }) { const p = netPoint({ x, y }); return p ? jetCap(p) : fail('неверная точка') },
+
   /** выбрать одно из дневных предложений партнёров */
   offer({ i }) { return DefensePrep.takeOffer(+i) },
 

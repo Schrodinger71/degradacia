@@ -91,6 +91,10 @@ const DefenseRender = (() => {
 
   /* шлейфы целей и линия на предполагаемый объект удара */
   function drawTracksTail(s) {
+    drawDropZones(s, Game.role === 'spec');
+    let busy = 0;
+    for (const th of G.threats) if (!th.dead && G.t - th.seen < 8) busy++;
+    const allAim = busy <= 30;
     for (const th of G.threats) {
       if (th.dead) continue;
       const seenRecently = G.t - th.seen < 90;
@@ -105,7 +109,7 @@ const DefenseRender = (() => {
       cx.beginPath(); cx.moveTo(q.x, q.y); cx.lineTo(q.x + th.hx * len, q.y + th.hy * len); cx.stroke();
       const sel = G.sel && G.sel.type === 't' && G.sel.id === th.id;
       /* прогноз — кнопка «Прогноз» (V); у выбранной цели виден всегда */
-      if (th.vis && G.t - th.seen < 8 && (sel || (G.showAim !== false && (AIM_CLS[th.cls] || G.showRoutes)))) drawAimGuess(th, q, s, sel);
+      if (th.vis && G.t - th.seen < 8 && (sel || (G.showAim !== false && (AIM_CLS[th.cls] || (G.showRoutes && allAim))))) drawAimGuess(th, q, s, sel);
     }
   }
 
@@ -204,18 +208,27 @@ const DefenseRender = (() => {
   function drawUnits(s) {
     const selU = G.sel && G.sel.type === 'u' ? G.sel.id : null;
     /* плашка с боковым профилем техники; ширина растёт с масштабом */
-    const W = clamp(s * 6, 34, 112), H = W * .62, L = W * .55;
+    const W = unitPx(s), H = W * .62, L = W * .55;
     for (const u of G.units) {
       const T = UT[u.k], q0 = w2s(u);
-      if (!onScreen(q0, W)) continue;
-      const col = stColor(u);
-      /* марш */
-      if (u.dest) {
+      if (u.dest && (u.route || u.dest)) {
+        const pts = u.route && u.route.length ? u.route : [u.dest];
+        cx.strokeStyle = 'rgba(108,195,255,.55)'; cx.setLineDash([4, 4]); cx.lineWidth = 1.4;
+        cx.beginPath(); cx.moveTo(q0.x, q0.y);
+        for (const p of pts) { const d = w2s(p); cx.lineTo(d.x, d.y) }
+        cx.stroke(); cx.setLineDash([]);
         const d = w2s(u.dest);
-        cx.strokeStyle = 'rgba(108,195,255,.5)'; cx.setLineDash([4, 4]); cx.lineWidth = 1.2;
-        cx.beginPath(); cx.moveTo(q0.x, q0.y); cx.lineTo(d.x, d.y); cx.stroke(); cx.setLineDash([]);
-        cx.fillStyle = 'rgba(108,195,255,.6)';
-        cx.beginPath(); cx.arc(d.x, d.y, 3, 0, 7); cx.fill();
+        cx.fillStyle = 'rgba(108,195,255,.7)';
+        cx.beginPath(); cx.arc(d.x, d.y, 3.5, 0, 7); cx.fill();
+      }
+      if (!onScreen(q0, W || 20)) continue;
+      const col = stColor(u);
+      if (!W) {
+        const air = T.air && u.st === 'air';
+        drawMarker(cx, q0.x, q0.y - (air ? 3 : 0), unitShape(u.k), col, selU === u.id, air ? 6.5 : 5.5);
+        if (u.rOn) { cx.fillStyle = 'rgba(108,195,255,.9)'; cx.beginPath(); cx.arc(q0.x + 6, q0.y - 6, 1.8, 0, 7); cx.fill() }
+        if (G.reqs.some(r => r.u === u)) { cx.fillStyle = '#ffd479'; cx.beginPath(); cx.arc(q0.x - 6, q0.y - 6, 2.2, 0, 7); cx.fill() }
+        continue;
       }
       /* вертолёт в воздухе слегка покачивается */
       const air = T.air && u.st === 'air';
@@ -250,7 +263,7 @@ const DefenseRender = (() => {
         cx.fillStyle = hpCol(u.hp / T.hp * 100); cx.fillRect(q.x - W / 2 + 4, q.y + H / 2 - 5, (W - 8) * u.hp / T.hp, 3);
       }
       /* подпись и боекомплект */
-      if (s > 3.6) {
+      if (W >= 40) {
         const y = q.y + H / 2 + 11;
         cx.font = '600 10px system-ui, sans-serif'; cx.textAlign = 'center';
         cx.fillStyle = 'rgba(0,0,0,.8)';
@@ -294,8 +307,8 @@ const DefenseRender = (() => {
       const q = w2s(p);
       if (!onScreen(q, 60)) continue;
       const col = thColor(th);
-      const big = ['cruise', 'ballistic', 'aeroball'].includes(th.cls);
-      let L = clamp(s * (big ? 3.2 : 2.4), big ? 18 : 14, big ? 60 : 44) * (th.idLv > 0 && AIR_SIZE[th.cls] || 1);
+      const big = ['cruise', 'ballistic', 'aeroball', 'bomber'].includes(th.cls);
+      let L = airPx(s, big) * (th.idLv > 0 && AIR_SIZE[th.cls] || 1);
       cx.save();
       cx.translate(q.x, q.y);
       if (lost) { cx.globalAlpha = clamp(1 - age / 200, .18, .55) }

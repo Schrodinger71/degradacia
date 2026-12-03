@@ -25,6 +25,7 @@ defineMode({
     mapClick: DefenseInput.mapClick,
     tooltip: DefenseInput.tooltip,
     onContextMenu: DefenseInput.onContextMenu,
+    modeTip: DefenseInput.modeTip,
     finish: DefenseInput.sendPatrol
   }
 });

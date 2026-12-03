@@ -30,7 +30,7 @@ function mkCrew() {
 function addUnit(k, x, y, inst) {
   const T = UT[k];
   const u = {
-    id: G.idc++, k, x, y, h: 0, ta: 0, hp: T.hp, am: T.w ? T.w.am : 0, cd: 0,
+    id: G.idc++, k, x, y, h: 0, ta: 0, hp: T.hp, am: T.w ? T.w.am : 0, carry: T.w && T.w.carry != null ? T.w.carry : undefined, sup: null, cd: 0,
     st: inst ? 'ready' : 'deploy', stT: inst ? 0 : G.t + T.dep, dest: null,
     radar: (T.radar || T.fake) ? ((k === 'horizon' || k === 'decoy' || k === 'spaag') ? 'on' : 'cue') : null,
     roe: T.w ? (T.w.mc >= .4 ? 'eco' : 'free') : null,
@@ -42,14 +42,29 @@ function addUnit(k, x, y, inst) {
     spots: [{ x, y }]
   };
   G.units.push(u);
+  UIDX_N = -1;
   return u;
 }
 
-const unitById = id => G.units.find(u => u.id === id);
+let UIDX = null, UIDX_A = null, UIDX_N = -1, TIDX = null, TIDX_A = null, TIDX_N = -1;
+
+function unitById(id) {
+  if (UIDX_A !== G.units || UIDX_N !== G.units.length) {
+    UIDX = new Map(); for (const u of G.units) UIDX.set(u.id, u);
+    UIDX_A = G.units; UIDX_N = G.units.length;
+  }
+  return UIDX.get(id);
+}
 
 const objById = id => G.objs.find(o => o.id === id);
 
-const thrById = id => G.threats.find(t => t.id === id);
+function thrById(id) {
+  if (TIDX_A !== G.threats || TIDX_N !== G.threats.length) {
+    TIDX = new Map(); for (const t of G.threats) TIDX.set(t.id, t);
+    TIDX_A = G.threats; TIDX_N = G.threats.length;
+  }
+  return TIDX.get(id);
+}
 
 function newCampaign() {
   csUsed = {};
@@ -59,7 +74,7 @@ function newCampaign() {
     alarm: false, alarmSince: -1e9, alarmT: 0, alarmTrust: 1,
     idc: 1, jam: 0, acc1: 0, icptPool: ICPT_POOL0, dayRep: DAY_REP,
     camp: { nights: [], civ: 0 }, campA: { nights: [] }, weather: WEATHER[0], wind: { a: 3.14, v: 3 }, wxNext: null, gifts: [],
-    civTotal: 0, morale: 70, fallen: [], honors: [], hadVis: false, hadBal: false, lastFalse: 0,
+    civTotal: 0, civK: 0, civW: 0, morale: 70, fallen: [], honors: [], hadVis: false, hadBal: false, lastFalse: 0,
     /* готовность сторон к общему шагу (заступить, следующий день, новая кампания) */
     ready: {}
   };
@@ -105,6 +120,7 @@ function newCampaign() {
   [40, 90, 140, 190, 240].forEach(y => put('post', nudgeOwn({ x: borderX(y) - 15, y })));
   [[200, -5], [300, -4], [360, -11], [120, -4]].forEach(a => put('post', nudgeOwn({ x: a[0], y: coastY(a[0]) + a[1] })));
 
+  G.str0 = G.units.reduce((a, u) => a + (UT[u.k].fake ? 0 : UT[u.k].cost), 0);
   eInit();
   /* противник ориентировочно знает старые позиции стационарных средств */
   for (const u of G.units) if (['bastion', 'shield', 'horizon'].includes(u.k)) {

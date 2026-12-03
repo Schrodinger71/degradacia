@@ -43,6 +43,11 @@ function newCode() {
   }
 }
 
+function cleanNick(v) {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+}
+
 function serveStatic(req, res) {
   let url;
   try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname) } catch (e) { res.writeHead(400); return res.end() }
@@ -90,7 +95,7 @@ function createServer(options = {}) {
 
   wss.on('connection', ws => {
     const client = {
-      room: null, role: null, cmdT: 0, cmdN: 0,
+      room: null, role: null, cmdT: 0, cmdN: 0, nick: '', since: Date.now(),
       send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)) },
       sendRaw(s) { if (ws.readyState === 1) ws.send(s) }
     };
@@ -100,6 +105,8 @@ function createServer(options = {}) {
       let m;
       try { m = JSON.parse(raw) } catch (e) { return }
       if (!m || typeof m !== 'object') return;
+      if (m.nick !== undefined) client.nick = cleanNick(m.nick);
+      if (m.t === 'nick') { if (client.room) client.room.renamed(client); return }
       if (m.t === 'create') {
         if (!MODES.includes(m.mode)) return client.send({ t: 'error', msg: 'Неизвестный режим' });
         leave();

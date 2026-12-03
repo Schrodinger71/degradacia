@@ -33,12 +33,12 @@ const DefenseFlow = (() => {
     const rate = launched ? (killed + ew) / launched : 1;
     const faH = S.falseAlarm / 3600, unH = S.uncovered / 3600;
     const score = Math.max(0, Math.round(
-      1000 - S.objDmg * 5 - S.civ * 15 - lostCost * .6 + (launched ? rate * 200 : 0) - faH * 18 - unH * 26));
+      1000 - S.objDmg * 5 - (S.civK || 0) * 9 - (S.civW || 0) * 1.6 - lostCost * .6 + (launched ? rate * 200 : 0) - faH * 18 - unH * 20));
     const grade = score >= 950 ? 'Отличная работа' : score >= 800 ? 'Хорошая ночь'
       : score >= 600 ? 'Тяжёлая ночь' : score >= 350 ? 'Серьёзные потери' : 'Провал обороны';
-    G.camp.nights.push({ n: G.night, score, rate, civ: S.civ, en: Math.round(energy()) });
+    G.camp.nights.push({ n: G.night, score, rate, civ: S.civ, civK: S.civK || 0, en: Math.round(energy()), reg: Math.round(regionState().v) });
 
-    const enemyCost = Object.keys(S.launched).reduce((a, k) => a + S.launched[k] * TT[k].cost, 0);
+    const enemyCost = Object.keys(S.launched).reduce((a, k) => a + (TT[k].hidden ? S.killed[k] : S.launched[k]) * TT[k].cost, 0);
     let rows = '';
     for (const k in TT) if (S.launched[k]) rows += `<tr><td>${TT[k].n} <span class="mu">(${CLS_N[TT[k].cls]})</span></td>` +
       `<td>${S.launched[k]}</td><td>${S.killed[k]}</td><td>${S.ew[k]}</td><td>${S.hits[k]}</td></tr>`;
@@ -65,15 +65,20 @@ const DefenseFlow = (() => {
     /* настроение края за ночь: спокойная ночь поднимает, отключения света роняют */
     const mBefore = G.morale;
     if (S.civ === 0) moraleAdd(6);
+    else if ((S.civK || 0) === 0) moraleAdd(2);
     if (S.uncovered < 300) moraleAdd(3);
-    moraleAdd(-(100 - energy()) / 25);
+    if (launched && rate > .8) moraleAdd(3);
+    moraleAdd(-(100 - energy()) / 30);
+    if (OBJ_FX.waterMorale() > .5) moraleAdd(-OBJ_FX.waterMorale());
+    if (G.morale < 55) moraleAdd((55 - G.morale) * .25);
     const mDelta = Math.round(G.morale - mBefore);
-    const gain = Math.round((120 + (rate > .85 ? 30 : 0) + (S.civ === 0 ? 15 : 0)) * moraleMul());
+    const plant = OBJ_FX.plantBudget();
+    const gain = Math.round((105 + plant + (rate > .85 ? 30 : 0) + (S.civ === 0 ? 15 : 0)) * moraleMul());
     const adapt = E.dayNews.length
       ? '<h2>Разведка: изменения у противника</h2><ul>' + E.dayNews.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '';
 
     showModal(`<h1>Ночь ${G.night}: ${grade}</h1>
-  <p class="big">Очки за ночь: <b class="ac">${score}</b> · перехвачено и подавлено РЭБ: <b>${pc(rate)}</b> · пострадавшие: <b>${S.civ}</b> · энергосистема: <b>${Math.round(energy())}%</b></p>
+  <p class="big">Очки за ночь: <b class="ac">${score}</b> · перехвачено и подавлено РЭБ: <b>${pc(rate)}</b> · пострадавшие: <b>${S.civ}</b> (погибших ${S.civK || 0}, раненых ${S.civW || 0}) · энергосистема: <b>${Math.round(energy())}%</b></p>
   <table><tr><th>Средство противника</th><th>Выпущено</th><th>Сбито</th><th>РЭБ</th><th>Попаданий</th></tr>
   ${rows || '<tr><td colspan="5">Пусков не было</td></tr>'}</table>
   <p><b>Объекты:</b> ${objs}</p>
@@ -82,8 +87,10 @@ const DefenseFlow = (() => {
   ${adapt}
   ${aiFoe ? `<h2>Что думал противник этой ночью</h2>${minds || '<p>—</p>'}` : ''}
   ${gift}
-  <p><b>Настроение края:</b> ${Math.round(G.morale)}% (${mDelta >= 0 ? '+' : ''}${mDelta}) — ${G.morale >= 70 ? 'люди доверяют штабу' : G.morale >= 45 ? 'люди устали и раздражены' : 'край на грани: администрация урезает финансирование'}. Без тревоги каждый пострадавший бьёт по доверию сильнее; пустая тревога — тоже.</p>
-  ${last ? '' : `<p>Бюджет на следующие сутки: <b class="ac">+${gain} млн</b> (с учётом настроения края ×${moraleMul().toFixed(2)})${rate > .85 ? ' (с премией за результат)' : ''}${S.civ === 0 ? ', плюс благодарность администрации' : ''}.</p>`}
+  <p><b>Настроение края:</b> ${Math.round(G.morale)}% (${mDelta >= 0 ? '+' : ''}${mDelta}) — ${G.morale >= 70 ? 'люди доверяют штабу' : G.morale >= 45 ? 'люди устали и раздражены' : 'люди измотаны, администрация урезает финансирование'}. Днём край приходит в себя: низкий дух сам понемногу восстанавливается.</p>
+  ${regionHTML()}
+  ${infraHTML()}
+  ${last ? '' : `<p>Бюджет на следующие сутки: <b class="ac">+${gain} млн</b> (с учётом настроения края ×${moraleMul().toFixed(2)}, завод даёт ${plant} млн)${rate > .85 ? ' (с премией за результат)' : ''}${S.civ === 0 ? ', плюс благодарность администрации' : ''}.</p>`}
   <div class="acts">${last
         ? '<button class="btn pri" data-a="final">Итоги кампании</button>'
         : '<button class="btn pri" data-a="nextDay">К подготовке следующей ночи</button>'}</div>`);
@@ -94,18 +101,41 @@ const DefenseFlow = (() => {
     G.phase = 'final';
     const tot = sum(G.camp.nights.map(n => n.score));
     const avg = tot / Math.max(1, G.camp.nights.length);
-    const g = energy() < 15
-      ? 'Энергосистема края разрушена. Командование снимает вас с должности: край перешёл на веерные отключения, промышленность стоит.'
-      : avg >= 900 ? 'Край прошёл кампанию почти без потерь. Ваша схема обороны разошлась по другим краям как образцовая.'
-        : avg >= 750 ? 'Край выстоял. Потери есть, но система работала и противник не добился своего.'
-          : avg >= 550 ? 'Край выстоял с тяжёлыми потерями. Энергетику восстанавливают, но люди помнят эти ночи.'
-            : 'Оборона не справилась. Разбор будет долгим и неприятным.';
+    const r = regionState(), v = r.v;
+    const keys = Object.keys(r.parts).sort((a, b) => r.parts[a] - r.parts[b]);
+    const weak = keys[0], strong = keys[keys.length - 1];
+    const early = G.night < NIGHTS_TOTAL;
+    const g = early
+      ? 'Край не выдержал: сразу несколько опор рухнули одновременно. Командование снимает вас с должности, оборону принимает другой штаб.'
+      : v >= 80 && avg >= 850 ? 'Край прошёл кампанию почти без потерь. Ваша схема обороны разошлась по другим краям как образцовая.'
+        : v >= 66 ? 'Край выстоял. Потери есть, но система работала и противник не добился своего.'
+          : v >= 50 ? 'Край выстоял с тяжёлыми потерями. Его восстанавливают, но люди помнят эти ночи.'
+            : v >= 36 ? 'Край держится из последних сил. Формально он выстоял, но цена оказалась очень высокой.'
+              : 'Оборона не справилась. Разбор будет долгим и неприятным.';
     showModal(`<h1>Итоги кампании</h1><p class="big">${g}</p>
-  <table><tr><th>Ночь</th><th>Очки</th><th>Перехват</th><th>Пострадавшие</th><th>Энергосистема</th></tr>
-  ${G.camp.nights.map(n => `<tr><td>${n.n}</td><td>${n.score}</td><td>${pc(n.rate)}</td><td>${n.civ}</td><td>${n.en}%</td></tr>`).join('')}</table>
-  <p>Сумма очков: <b class="ac">${tot}</b> · пострадавших за кампанию: <b>${G.civTotal}</b> · энергосистема: <b>${Math.round(energy())}%</b> · целость объектов: <b>${Math.round(integrity())}%</b></p>
+  <p>Опора края — <b>${REGION_N[strong]}</b>, слабое место — <b>${REGION_N[weak]}</b>.</p>
+  ${regionHTML()}
+  <table><tr><th>Ночь</th><th>Очки</th><th>Перехват</th><th>Пострадавшие</th><th>Энергосистема</th><th>Состояние края</th></tr>
+  ${G.camp.nights.map(n => `<tr><td>${n.n}</td><td>${n.score}</td><td>${pc(n.rate)}</td><td>${n.civ}${n.civK ? ` <span class="mu">(погибших ${n.civK})</span>` : ''}</td><td>${n.en}%</td><td>${n.reg != null ? n.reg + '%' : '—'}</td></tr>`).join('')}</table>
+  <p>Сумма очков: <b class="ac">${tot}</b> · пострадавших за кампанию: <b>${G.civTotal}</b> (погибших ${G.civK || 0}) · энергосистема: <b>${Math.round(energy())}%</b> · целость объектов: <b>${Math.round(integrity())}%</b></p>
   ${honorsHTML()}
   <div class="acts"><button class="btn pri" data-a="restart">Новая кампания</button></div>`);
+  }
+
+  function infraHTML() {
+    const rows = FX_TYPES.filter(t => G.objs.some(o => o.type === t)).map(t => {
+      const f = objF(t) * 100;
+      return `<tr><td>${OT[t].role}</td><td><b style="color:${hpCol(f)}">${Math.round(f)}%</b></td><td class="mu">${objEffect(t)}</td></tr>`;
+    }).join('');
+    return `<h2>Инфраструктура края на завтра</h2><table>${rows}</table>`;
+  }
+
+  function regionHTML() {
+    const r = regionState();
+    const row = k => `<tr><td>${REGION_N[k]}</td><td style="width:55%"><div class="bar"><div style="width:${Math.round(r.parts[k])}%;background:${hpCol(r.parts[k])}"></div></div></td><td><b style="color:${hpCol(r.parts[k])}">${Math.round(r.parts[k])}%</b></td><td class="mu">вес ${Math.round(REGION_W[k] * 100)}%</td></tr>`;
+    return `<h2>Состояние края: <span style="color:${hpCol(r.v)}">${Math.round(r.v)}%</span></h2>
+  <table>${Object.keys(REGION_W).map(row).join('')}</table>
+  <p class="hint">Исход кампании решает не один показатель, а все вместе. Досрочно она заканчивается, только если общее состояние края падает ниже 28% и одновременно рушатся хотя бы две опоры.</p>`;
   }
 
   /** герои и память кампании */

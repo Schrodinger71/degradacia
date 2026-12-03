@@ -12,7 +12,7 @@
 let G = null, E = null, S = null;
 
 /** партия: код, режим сервера, моя сторона, кто подключён */
-const Game = { room: null, mode: null, role: null, humans: [], seats: {}, link: false };
+const Game = { room: null, mode: null, role: null, humans: [], seats: {}, players: [], link: false };
 
 const LOCAL_KEYS = ['sqFlash', 'sel', 'mode', 'view', 'showZones', 'showAim', 'showRoutes', 'tabL', 'tabR', 'unread', 'fx', 'spoil', 'plan'];
 
@@ -42,7 +42,7 @@ const Store = (() => {
   function interpolate(now) {
     if (!G) return;
     const k = clamp((now - snapAt) / snapGap, 0, 1);
-    for (const list of [G.threats, G.miss, G.units]) for (const o of list) {
+    for (const list of [G.threats, G.miss, G.units, G.air || []]) for (const o of list) {
       if (o._tx === undefined) continue;
       o.x = o._fx + (o._tx - o._fx) * k;
       o.y = o._fy + (o._ty - o._fy) * k;
@@ -59,7 +59,7 @@ const Store = (() => {
     const old = G;
     G = Object.assign(v.G, G ? local : freshLocal());
     E = v.E; S = v.S;
-    if (old) { prepareLerp(old.threats, G.threats); prepareLerp(old.miss, G.miss); prepareLerp(old.units, G.units) }
+    if (old) { prepareLerp(old.threats, G.threats); prepareLerp(old.miss, G.miss); prepareLerp(old.units, G.units); if (G.air) prepareLerp(old.air || [], G.air) }
     /* ссылки, которые сервер передаёт идентификаторами */
     for (const r of G.reqs) r.u = unitById(r.uid);
     G.reqs = G.reqs.filter(r => r.u);
@@ -103,6 +103,8 @@ const Store = (() => {
         break;
       case 'seats':
         Game.seats = m.seats;
+        Game.players = m.players || [];
+        Chat.roster(Game.players, m.me);
         if (m.note) toast(m.note, 'i');
         netBar();
         break;

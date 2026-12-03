@@ -1,5 +1,26 @@
 /* ---------- адаптивность ---------- */
-@media (max-width:1240px){ :root{--pw:clamp(220px,24vw,290px)} .hide-s{display:none!important} }
+#btnMore{display:none}
+#morePop{position:fixed;z-index:16;background:rgba(10,16,22,.98);border:1px solid var(--bd2);border-radius:10px;padding:.4em .8em .8em;width:min(300px,calc(100vw - 16px));box-shadow:0 12px 36px #000b}
+#morePop .acts .btn{flex:1 1 auto}
+.sheet-grip{display:none}
+@media (max-width:1580px){
+  #top{gap:.55em}
+  #top .brand small{display:none}
+  #btnMode{font-size:0}
+  #btnMode::before{content:'Меню';font-size:.94rem}
+}
+@media (max-width:1460px){
+  :root{--pw:clamp(232px,18.5vw,270px)}
+  #btnZones,#btnAim,#btnSpoil,#btnSave,#btnSound{display:none!important}
+  #btnMore{display:inline-block}
+  #top #paceLabel{font-size:0;gap:0}
+  #top #paceLabel input{margin:0}
+  #top #paceLabel::after{content:'авто';font-size:.82rem;margin-left:.25em}
+  #top .kv span{font-size:.72em}
+  #speedBox .tctl{max-width:16em;overflow:hidden;text-overflow:ellipsis}
+  #netbar{max-width:calc(100vw - 2 * var(--pw) - 60px);overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:1240px){ :root{--pw:clamp(220px,24vw,260px)} .hide-s{display:none!important} #top .brand{font-size:.9em} }
 @media (max-width:1040px){
   :root{--pw:min(320px,80vw)}
   .panel{z-index:8}
@@ -10,5 +31,6 @@
   #top .clock{font-size:1.25em;min-width:3.2em}
   .hide-xs{display:none!important}
 }
+@media (max-height:800px){ #top .clock{font-size:1.3em} #threatbar{bottom:30px} }
 @media (max-height:660px){ :root{--th:38px} #threatbar{bottom:30px;max-height:2.6em} }
 @media (max-height:560px){ .panel{bottom:4px;top:calc(var(--th) + 4px)} }

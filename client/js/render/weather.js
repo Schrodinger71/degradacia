@@ -128,7 +128,7 @@ function mapLeft() {
     __mapLeftT = ANIM;
     const p = document.getElementById('left');
     __mapLeft = 0;
-    if (p && p.getBoundingClientRect && !p.classList.contains('col')) {
+    if (p && p.getBoundingClientRect && !p.classList.contains('col') && !document.body.classList.contains('mobile')) {
       const r = p.getBoundingClientRect(), c = cv.getBoundingClientRect ? cv.getBoundingClientRect() : { left: 0 };
       if (r.width && r.right > c.left) __mapLeft = r.right - c.left;
     }
@@ -140,7 +140,7 @@ function mapLeft() {
 function drawWindRose() {
   const wind = G.wind;
   if (!wind) return;
-  const x = mapLeft() + 46, y = CH - 60;
+  const x = mapLeft() + 46, y = CH - 60 - MAP_INSET.b;
   cx.save();
   cx.fillStyle = 'rgba(8,14,20,.7)'; cx.strokeStyle = 'rgba(120,150,170,.45)'; cx.lineWidth = 1;
   cx.beginPath(); cx.arc(x, y, 24, 0, 7); cx.fill(); cx.stroke();

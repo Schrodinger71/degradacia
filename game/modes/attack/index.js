@@ -47,7 +47,7 @@ defineMode({
 
   debrief: AttackFlow.endNight,
   finalScreen: AttackFlow.finalScreen,
-  campaignOver: () => G.night >= NIGHTS_TOTAL || energy() < 18,
+  campaignOver: () => G.night >= NIGHTS_TOTAL || regionCollapse(),
 
   commands: { atk: ATTACK_COMMANDS }
 });

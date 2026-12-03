@@ -23,9 +23,9 @@ function objV(o) {
 function unitV(u) {
   return {
     id: u.id, k: u.k, x: u.x, y: u.y, h: u.h, ta: u.ta, hp: u.hp, am: u.am, st: u.st, stT: u.stT,
-    dest: pt(u.dest), radar: u.radar, roe: u.roe, cover: u.cover, assign: u.assign,
+    dest: pt(u.dest), route: u.st === 'move' && u.path ? u.path.map(pt) : null, eta: u.st === 'move' && u.path ? Math.round(marchTime(u, u.path)) : null, radar: u.radar, roe: u.roe, cover: u.cover, assign: u.assign,
     crew: { cs: u.crew.cs, exp: u.crew.exp, fat: u.crew.fat, trait: u.crew.trait },
-    kills: u.kills, rOn: u.rOn, pend: u.pend, fuel: u.fuel, rc: reloadCost(u),
+    kills: u.kills, rOn: u.rOn, pend: u.pend, fuel: u.fuel, rc: reloadCost(u), carry: u.carry, sup: u.sup ? u.sup.at : null, full: ammoFull(u),
     fire: u.fire || 0, fix: u.fix ? u.fix.st : null,
     patrol: u.patrol ? { x: u.patrol.x, y: u.patrol.y, name: patrolName(patrolCenter(u.patrol)), pts: u.patrol.pts ? u.patrol.pts.map(pt) : null, r: patrolR(u.patrol), leg: u.patrol.leg || 0 } : null, chase: u.chase || null
   };
@@ -44,6 +44,7 @@ function threatDefV(th) {
     x: lost ? th.lx : th.x, y: lost ? th.ly : th.y, lx: th.lx, ly: th.ly,
     hx: th.hx, hy: th.hy, seen: th.seen, vis: !!th.vis, idLv: th.idLv, idDecoy: !!th.idDecoy,
     alt: th.alt, eng: th.eng, lost: th.lost, armTgt: th.armTgt || null, dead: false, br: known && th.dropped ? 1 : 0,
+    dz: th.dz && th.bombs && th.bombs.length ? th.dz : null, nb: th.bombs ? th.bombs.length : 0,
     path: known && ball && th.path.length ? [pt(th.path[th.path.length - 1])] : []
   };
 }
@@ -53,10 +54,13 @@ function threatAtkV(th) {
   return {
     id: th.id, gid: th.gid, k: th.k, cls: th.cls, sp: TT[th.k].sp, x: th.x, y: th.y, hx: th.hx, hy: th.hy,
     alt: th.alt, lost: th.lost, dead: false, idLv: 2, seen: th.seen, vis: !!th.vis, br: th.dropped ? 1 : 0,
+    dz: th.drop && th.bombs && th.bombs.length ? { x: th.drop.x, y: th.drop.y, r: 4 } : null, nb: th.bombs ? th.bombs.length : 0,
     /* ближайшие 4 точки и конечная — на карте этого достаточно, а снимок легче */
     path: (th.path.length > 5 ? [...th.path.slice(0, 4), th.path[th.path.length - 1]] : th.path).map(pt)
   };
 }
+
+const jetV = j => ({ id: j.id, x: j.x, y: j.y, a: j.a, st: j.st, cap: pt(j.cap), until: j.until, am: j.am, tgt: j.tgt });
 
 let __missId = 0;
 function missV(m) {
@@ -92,7 +96,7 @@ function commonV(role) {
     night: G.night, t: G.t, phase: G.phase, speed: G.speed, chosen: SPEED, time: timeView(role), auto: AUTO[role],
     ready: G.ready, skip: skipView(role), weather: G.weather, wind: G.wind, alarm: G.alarm,
     forecast: G.wxNext ? { t: G.wxNext.t, n: wxById(G.wxNext.id).n } : null,
-    wxTrans: G.wxTrans ? { from: G.wxTrans.from, to: G.wxTrans.to, t0: G.wxTrans.t0, t1: G.wxTrans.t1 } : null, civTotal: G.civTotal,
+    wxTrans: G.wxTrans ? { from: G.wxTrans.from, to: G.wxTrans.to, t0: G.wxTrans.t0, t1: G.wxTrans.t1 } : null, civTotal: G.civTotal, civK: G.civK || 0, civW: G.civW || 0,
     over: G.phase === 'debrief' && MODE.campaignOver(),
     objs: G.objs.map(objV), miss: G.miss.map(missV)
   };
@@ -113,22 +117,22 @@ function viewFor(role) {
     const know = {};
     for (const id in E.know) if (E.know[id].conf >= .15) know[id] = knowV(E.know[id]);
     Object.assign(G2, {
-      budget: G.budget, morale: G.morale, alarmT: G.alarmT, alarmTrust: G.alarmTrust, det: G.det || 0,
-      hq: G.hq, icptPool: G.icptPool || 0, dayRep: G.dayRep || 0, gifts: [], offers: [], crews: G.crews || CREWS_PER_NIGHT,
+      budget: G.budget, morale: G.morale, alarmT: G.alarmT, alarmTrust: G.alarmTrust, det: G.det || 0, str0: G.str0 || 0,
+      hq: G.hq, icptPool: G.icptPool || 0, dayRep: G.dayRep || 0, gifts: [], jets: G.jets || { left: 0, max: 0 }, air: (G.air || []).map(jetV), offers: [], crews: G.crews || CREWS_PER_NIGHT,
       units: G.units.map(unitV), threats: G.threats.filter(th => !th.dead).map(threatSpecV), reqs: []
     });
-    return { G: G2, E: { stock: E.stock, know, groups: E.groups.map(groupV), used: E.used, capBonus: E.capBonus || {}, zbook: E.zbook, feints: E.feints || [], feintUsed: E.feintUsed || {} }, S: { civ: S ? S.civ : 0 } };
+    return { G: G2, E: { stock: E.stock, know, groups: E.groups.map(groupV), used: E.used, capBonus: E.capBonus || {}, zbook: E.zbook, feints: E.feints || [], feintUsed: E.feintUsed || {} }, S: { civ: S ? S.civ : 0, civK: S ? S.civK || 0 : 0, civW: S ? S.civW || 0 : 0 } };
   }
   if (role === 'def') {
     Object.assign(G2, {
-      budget: G.budget, morale: G.morale, alarmT: G.alarmT, alarmTrust: G.alarmTrust, det: G.det || 0,
-      hq: G.hq, icptPool: G.icptPool || 0, dayRep: G.dayRep || 0, gifts: G.gifts, offers: G.offers || [], offerTaken: !!G.offerTaken, warnedUncovered: G.warnedUncovered || 0, crews: G.crews || CREWS_PER_NIGHT,
+      budget: G.budget, morale: G.morale, alarmT: G.alarmT, alarmTrust: G.alarmTrust, det: G.det || 0, str0: G.str0 || 0,
+      hq: G.hq, icptPool: G.icptPool || 0, dayRep: G.dayRep || 0, gifts: G.gifts, jets: G.jets || { left: 0, max: 0 }, air: (G.air || []).map(jetV), offers: G.offers || [], offerTaken: !!G.offerTaken, warnedUncovered: G.warnedUncovered || 0, crews: G.crews || CREWS_PER_NIGHT,
       spoilable: !MODE.humans.includes('atk'),
       units: G.units.map(unitV),
       threats: G.threats.filter(th => !th.dead && G.t - th.seen <= 200).map(threatDefV),
       reqs: G.reqs.map(reqV)
     });
-    return { G: G2, E: null, S: { civ: S ? S.civ : 0 } };
+    return { G: G2, E: null, S: { civ: S ? S.civ : 0, civK: S ? S.civK || 0 : 0, civW: S ? S.civW || 0 : 0 } };
   }
   const know = {};
   for (const id in E.know) if (E.know[id].conf >= .15) know[id] = knowV(E.know[id]);
@@ -140,6 +144,6 @@ function viewFor(role) {
     G: G2,
     E: { stock: E.stock, know, heat: E.heat, groups: E.groups.map(groupV), used: E.used, capBonus: E.capBonus || {}, zbook: E.zbook,
       feints: E.feints || [], feintUsed: E.feintUsed || {} },
-    S: { civ: S ? S.civ : 0 }
+    S: { civ: S ? S.civ : 0, civK: S ? S.civK || 0 : 0, civW: S ? S.civW || 0 : 0 }
   };
 }

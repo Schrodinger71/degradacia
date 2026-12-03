@@ -62,41 +62,5 @@ function renderTerrain() {
     }
   }
   g.putImageData(img, 0, 0);
-  g.scale(PX, PX); g.lineJoin = 'round'; g.lineCap = 'round';
-
-  /* городская застройка */
-  for (const c of WD.cities) {
-    const n = 10 + c.pop * 8;
-    for (let i = 0; i < n; i++) {
-      const a = i * 2.399, rr = (c.pop * 2.1 + 1) * Math.sqrt(i / n);
-      g.fillStyle = c.enemy ? 'rgba(86,62,58,.5)' : 'rgba(78,74,64,.55)';
-      g.beginPath(); g.arc(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr, c.pop * .85 + .6, 0, 7); g.fill();
-    }
-  }
-  for (const v of WD.villages) { g.fillStyle = 'rgba(80,74,58,.66)'; g.fillRect(v.x - v.s / 2, v.y - v.s / 2, v.s, v.s) }
-
-  /* ЛЭП */
-  g.strokeStyle = 'rgba(96,104,112,.3)'; g.lineWidth = .18;
-  for (const l of WD.lines) { g.beginPath(); l.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke() }
-
-  /* дороги */
-  for (const r of WD.roads) {
-    /* грунтовка — тонкий пунктир, подъезд к объекту — как второстепенная дорога */
-    g.strokeStyle = r.main ? 'rgba(122,106,74,.85)' : r.dirt ? 'rgba(112,100,72,.75)' : 'rgba(92,84,62,.7)';
-    g.lineWidth = r.main ? .6 : r.dirt ? .32 : .42;
-    g.setLineDash(r.dirt ? [.9, .55] : []);
-    g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
-  }
-  g.setLineDash([]);
-  /* реки */
-  for (const r of WD.rivers) {
-    g.strokeStyle = '#10313f'; g.lineWidth = r.w + .55;
-    g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
-    g.strokeStyle = '#1d4c68'; g.lineWidth = r.w * .6; g.stroke();
-  }
-  /* мосты */
-  g.strokeStyle = 'rgba(190,178,150,.8)';
-  for (const b of WD.bridges) { g.lineWidth = b.main ? .8 : .6; g.beginPath(); g.moveTo(b.x - 1.1, b.y); g.lineTo(b.x + 1.1, b.y); g.stroke() }
-
   TER = c;
 }

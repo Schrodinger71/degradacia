@@ -12,12 +12,12 @@ const AIR_COL = {
   drone: '#ff9d3d', decoy: '#ffbe6b', loiter: '#ff8f5a', jet: '#ff6f2f',
   recon: '#ffe08a', ewuav: '#c58cff', arm: '#ff5f9e',
   cruise: '#ff4d4d', ballistic: '#e04dff', aeroball: '#f06bff',
-  fpv: '#ffd23d', mother: '#ffb347', kab: '#ff7a7a',
+  fpv: '#ffd23d', mother: '#ffb347', kab: '#ff7a7a', bomber: '#ff6262',
   unknown: '#a9bac6'
 };
 
 /* относительный размер значка: FPV — мелочь, носитель и разведчики — крупные */
-const AIR_SIZE = { fpv: .7, mother: 1.3, recon: 1.1, ewuav: 1.15, kab: .9 };
+const AIR_SIZE = { fpv: .7, mother: 1.3, recon: 1.1, ewuav: 1.15, kab: .9, bomber: 2.3 };
 
 /* ---------- цвет: светлее / темнее ---------- */
 function tint(hex, k) {
@@ -280,6 +280,27 @@ const ART_AIR = {
     dot(g, .48, 0, .025, '#d8d8d8');
     blink(g, -.44, 0, .015, 'rgba(120,255,140,.8)', t, th, .9);
   },
+  bomber(g, col, t, th) {
+    const body = tint(col, -.55), skin = '#8d9499';
+    for (const s of [-1, 1]) {
+      plume(g, -.47, .03, .2, t, th, true);
+      g.save(); g.translate(0, s * .065); plume(g, -.47, .028, .18, t, th, true); g.restore();
+    }
+    fs(g, [[.1, -.07], [-.16, -.48], [-.24, -.48], [-.14, -.07], [-.14, .07], [-.24, .48], [-.16, .48], [.1, .07]], bodyGrad(g, skin, .48), 'rgba(0,0,0,.6)', .014);
+    fs(g, [[.26, -.06], [.14, -.16], [.12, -.16], [.16, -.06], [.16, .06], [.12, .16], [.14, .16], [.26, .06]], skin, 'rgba(0,0,0,.5)', .01);
+    for (const s of [-1, 1]) fs(g, [[-.32, s * .05], [-.42, s * .22], [-.47, s * .22], [-.43, s * .05]], tint(skin, -.2), 'rgba(0,0,0,.5)', .012);
+    fs(g, [[.5, 0], [.44, -.04], [.3, -.07], [-.44, -.09], [-.47, 0], [-.44, .09], [.3, .07], [.44, .04]], bodyGrad(g, skin, .09), 'rgba(0,0,0,.65)', .016);
+    for (const s of [-1, 1]) box(g, -.4, s * .065 - .03, .24, .06, '#4b5156', 'rgba(0,0,0,.6)');
+    fs(g, [[.46, 0], [.38, -.035], [.3, -.035], [.3, .035], [.38, .035]], '#5fa3c0', 'rgba(0,0,0,.4)', .008);
+    if (th && th.nb) for (let i = 0; i < Math.min(6, th.nb); i++) {
+      const y = (i % 2 ? 1 : -1) * (.14 + Math.floor(i / 2) * .08);
+      fs(g, [[.02, y - .02], [-.1, y - .022], [-.12, y], [-.1, y + .022], [.02, y + .02]], body, 'rgba(0,0,0,.6)', .008);
+    }
+    blink(g, -.2, -.48, .016, 'rgba(255,60,60,.9)', t, th, 1.2);
+    blink(g, -.2, .48, .016, 'rgba(60,255,120,.9)', t, th, 1.2);
+    g.strokeStyle = col; g.globalAlpha = .55; g.lineWidth = .02;
+    g.beginPath(); g.arc(0, 0, .58, 0, 7); g.stroke(); g.globalAlpha = 1;
+  },
   /* неопознанный контакт */
   unknown(g, col, t) {
     g.strokeStyle = col; g.lineWidth = .055;
@@ -304,8 +325,8 @@ const SPRITES = new Map();
 function drawAir(g, key, col, L, t, th) {
   const art = ART_AIR[key] || ART_AIR.drone;
   if (L > SPRITE_MAX) { g.scale(L, L); art(g, col, t, th); return }
-  const Lq = Math.max(6, Math.round(L)), br = th && th.br ? 1 : 0;
-  const id = key + col + Lq + br;
+  const Lq = Math.max(6, Math.round(L)), br = th && th.br ? 1 : 0, nb = th && th.nb ? Math.min(6, th.nb) : 0;
+  const id = key + col + Lq + br + ':' + nb;
   let sp = SPRITES.get(id);
   if (!sp) {
     const S = Math.ceil(Lq * 2.4), k = typeof DPR === 'number' ? DPR : 1;
@@ -313,7 +334,7 @@ function drawAir(g, key, col, L, t, th) {
     c.width = c.height = Math.ceil(S * k);
     const x = c.getContext('2d');
     x.scale(k, k); x.translate(S / 2, S / 2); x.scale(Lq, Lq);
-    art(x, col, .37, { id: 3, br });
+    art(x, col, .37, { id: 3, br, nb });
     sp = { c, S };
     if (SPRITES.size > 600) SPRITES.clear();
     SPRITES.set(id, sp);

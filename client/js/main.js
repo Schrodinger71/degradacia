@@ -36,6 +36,7 @@ function boot() {
   initInput();
   initMenu();
   Chat.init();
+  Mobile.init();
   Sound.init();
   requestAnimationFrame(ts => { lastTs = ts; loop(ts) });
   Net.connect(onConnected);

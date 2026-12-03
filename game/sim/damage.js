@@ -45,7 +45,7 @@ function fireStep(dt) {
       /* огонь разгорается на ветру, но выгорает: чем дольше горит, тем меньше пищи */
       o.fireAge = (o.fireAge || 0) + dt;
       let d = dt * (.00007 * (1 + wind / 12) - .00007 * (wet - 1) - .00004 - .00008 * o.fireAge / 3600);
-      if (o.ff && o.ff.st === 'work') d -= dt * .0012;
+      if (o.ff && o.ff.st === 'work') d -= dt * .0012 * OBJ_FX.waterFire();
       o.fire = clamp(o.fire + d, 0, 1);
       const loss = Math.min(o.hp, o.fire * dt * FIRE_DMG / OT[o.type].hard);
       if (loss > 0) { o.hp -= loss; S.objDmg += loss * o.v / 100; S.fireDmg = (S.fireDmg || 0) + loss * o.v / 100 }
@@ -117,7 +117,7 @@ function crewHit(where, crew, name) {
   if (!crew || crew.st !== 'work' && !(crew.st === 'go' && G.t > crew.at - 120)) return false;
   const n = RI(1, 4);
   S.rescue = (S.rescue || 0) + n;
-  moraleAdd(-n * 2.5);
+  moraleAdd(-n * 1.2);
   const lost = chance(.4);
   hq(`✖ Прилёт по месту работ (${esc(name)}): потери среди ${crew.kind === 'ff' ? 'пожарных' : 'ремонтников'} — ${n}. ${lost ? 'Бригада выбыла.' : 'Бригада отходит.'}`, 'crit');
   if (!lost) G.crews[crew.kind === 'ff' ? 'fire' : 'rep']++;
