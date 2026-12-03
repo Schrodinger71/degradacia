@@ -74,3 +74,8 @@ body.mobile #modal .acts .btn{flex:1;min-height:44px}
   body.mobile #netbar{display:none!important}
   body.mobile #speedBox .btn.pri{min-height:34px;font-size:14px}
 }
+body.mobile #modebar{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 8px);max-width:calc(100vw - 16px);width:calc(100vw - 16px);z-index:15}
+body.mobile #modebar .btn{flex:1;min-height:42px}
+body.mobile #modebar .mb-t{flex-basis:100%;text-align:center}
+body.mobile.in-mode #threatbar{display:none}
+body.mobile.in-mode #hintbar{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 150px)}

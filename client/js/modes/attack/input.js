@@ -137,12 +137,34 @@ const AttackInput = (() => {
     return false;
   }
 
+  function undo() {
+    if (G.mode && G.mode.t === 'retarget') { if (!G.mode.wps.length) return false; G.mode.wps.pop(); uiDirty(); return true }
+    if (G.plan && G.plan.wps.length) { G.plan.wps.pop(); computePreview(); lastRC = ''; uiDirty(); return true }
+    return false;
+  }
+
+  function modeButtons() {
+    const m = G.mode;
+    if (m && m.t === 'retarget') return [{ a: 'mbUndo', l: 'Убрать точку', off: !m.wps.length }, { a: 'mbDone', l: 'Отправить', pri: 1, off: !m.wps.length }];
+    if (m && m.t === 'route') return [{ a: 'mbUndo', l: 'Убрать точку', off: !(G.plan && G.plan.wps.length) }, { a: 'mbDone', l: routeOnly(G.plan.k) ? 'Готово — к пуску' : 'Готово', pri: 1 }];
+    return [];
+  }
+
+  function done() {
+    if (G.mode && G.mode.t === 'retarget') return sendRetarget();
+    G.mode = null; hint(''); lastRC = ''; uiDirty();
+    return true;
+  }
+
   return {
     pickAt,
     mapClick,
     tooltip,
     onContextMenu,
     startRetarget,
+    undo,
+    done,
+    modeButtons,
     finish: () => sendRetarget()
   };
 })();

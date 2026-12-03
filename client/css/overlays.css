@@ -38,3 +38,8 @@
   border-radius:6px;padding:.4em .65em;font-size:.94em;display:none;max-width:290px;line-height:1.4;box-shadow:0 6px 20px #0008}
 #hintbar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:6;background:#1c1810;
   border:1px solid var(--ac);border-radius:8px;padding:.45em 1em;display:none;white-space:nowrap;color:#ffd479}
+
+#modebar{position:fixed;left:50%;transform:translateX(-50%);bottom:52px;z-index:7;display:flex;align-items:center;gap:.5em;padding:.4em .5em .4em .9em;background:rgba(14,22,30,.96);border:1px solid var(--ac);border-radius:10px;box-shadow:0 6px 24px #000a;max-width:calc(100vw - 2 * var(--pw) - 60px);flex-wrap:wrap;justify-content:center}
+#modebar[hidden]{display:none}
+#modebar .mb-t{color:var(--ac);font-weight:600;white-space:nowrap;margin-right:.3em}
+#modebar .btn{min-height:32px}

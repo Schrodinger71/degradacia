@@ -14,9 +14,11 @@ function centerOn(p, zoom) {
 
 const cpos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } };
 
+let lastTouch = -1e9;
+
 function initInput() {
   cv.addEventListener('mousedown', e => {
-    if (e.button === 2 || !G) return;
+    if (e.button === 2 || !G || performance.now() - lastTouch < 800) return;
     drag = { p: cpos(e), v: { ...G.view }, moved: 0 };
   });
   window.addEventListener('mouseup', e => {
@@ -64,6 +66,7 @@ function initInput() {
 
   /* касания */
   cv.addEventListener('touchstart', e => {
+    lastTouch = performance.now();
     if (!G) return;
     if (e.touches.length === 2) {
       const [a, b] = e.touches;
@@ -89,9 +92,10 @@ function initInput() {
     }
   }, { passive: false });
   cv.addEventListener('touchend', e => {
+    lastTouch = performance.now();
     if (pinch && e.touches.length < 2) pinch = null;
-    if (drag && drag.touch) { if (!drag.moved) MODE.input.mapClick(drag.p); drag = null }
-  }, { passive: true });
+    if (drag && drag.touch) { if (!drag.moved) { e.preventDefault(); MODE.input.mapClick(drag.p) } drag = null }
+  }, { passive: false });
 
   /* клавиатура */
   window.addEventListener('keydown', e => {

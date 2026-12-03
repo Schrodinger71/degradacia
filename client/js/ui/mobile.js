@@ -4,7 +4,7 @@ const MAP_INSET = { b: 0 };
 
 const Mobile = (() => {
   const mq = window.matchMedia ? window.matchMedia('(max-width: 760px), (max-height: 520px) and (max-width: 1100px) and (pointer: coarse)') : null;
-  let on = false, sheet = null, lastSel = null, popOpen = false;
+  let on = false, sheet = null, lastSel = null, popOpen = false, lastMode = null, prevSheet = null;
   const el = id => document.getElementById(id);
 
   function measure() {
@@ -111,14 +111,33 @@ const Mobile = (() => {
     if (sheet === 'more') renderMore(el('mMoreBody'), true);
   }
 
+  const MODE_N = { place: 'Выбор позиции', move: 'Перемещение', patrol: 'Район патрулирования', jetcap: 'Район дежурства истребителей', route: 'Маршрут', retarget: 'Новая цель пакета' };
+
+  function modeBar() {
+    const bar = el('modebar');
+    const m = G && G.mode;
+    let h = '';
+    if (m) {
+      const extra = MODE.input.modeButtons ? MODE.input.modeButtons() : [];
+      h = `<span class="mb-t">${MODE_N[m.t] || 'Режим'}</span>`
+        + extra.map(b => `<button class="btn ${b.pri ? 'pri' : ''}" data-a="${b.a}" ${b.off ? 'disabled' : ''}>${b.l}</button>`).join('')
+        + '<button class="btn warn" data-a="mbCancel">Отмена</button>';
+    }
+    if (bar.__h !== h) { bar.innerHTML = h; bar.__h = h; bar.hidden = !h; document.body.classList.toggle('in-mode', !!h) }
+  }
+
   function update() {
+    modeBar();
     if (popOpen) renderMore(el('morePop'), false);
     if (!on || !G) return;
     el('mnav').hidden = !Game.room;
     const key = G.sel ? G.sel.type + ':' + G.sel.id : null;
     if (key && key !== lastSel && sheet !== 'right') setSheet('right');
     lastSel = key;
-    if (G.mode && sheet) { setSheet(null) }
+    const mk = G.mode ? G.mode.t : null;
+    if (mk && !lastMode) { prevSheet = sheet; if (sheet) setSheet(null) }
+    else if (!mk && lastMode && prevSheet && !sheet) { setSheet(prevSheet); prevSheet = null }
+    lastMode = mk;
     badges();
   }
 
@@ -141,6 +160,9 @@ const Mobile = (() => {
         else setSheet(sheet === v ? null : v);
       }
       else if (a === 'routes' && G) { G.showRoutes = !G.showRoutes; uiDirty() }
+      else if (a === 'mbCancel' && G) { G.mode = null; hint(''); lastRC = ''; uiDirty() }
+      else if (a === 'mbUndo' && G && MODE.input.undo) MODE.input.undo()
+      else if (a === 'mbDone' && G && MODE.input.done) MODE.input.done()
       else if (a === 'pace' && G) cmd('autoPace', { v: !G.auto });
       if (on && sheet === 'more' && ['menu', 'help', 'sound', 'wx', 'saveGame', 'players'].includes(a)) {
         sheet = null; document.body.dataset.sheet = ''; el('mMore').hidden = true;
